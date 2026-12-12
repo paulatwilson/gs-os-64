@@ -13,13 +13,17 @@
 //   tk check LIST               tk's checks: each file in LIST read or
 //                               checked, and compared with what the C
 //                               reader or checker said (see reader/checks)
-//   tk -builtin FILE [-lib FOLDER]... [-types] FILE
+//   tk -builtin FILE [-lib FOLDER]... [-types | -made [-debug]] FILE
 //                               checks a program's types, as tkcheck does
 //                               on the Mac: FILE the built-in Tinkle file,
 //                               imports looked for in the program's own
 //                               folder then each -lib folder; prints each
 //                               mistake, and with -types the type of every
-//                               name set; exits 1 if there was a mistake
+//                               name set; exits 1 if there was a mistake.
+//                               With -made, makes its code and prints it
+//                               as tkbuild -made does; with -debug too, as
+//                               tkbuild -debug makes it, for Tinker
+//                               Workshop's Debug
 //   tk a64 FILE                 the instruction writer's checks: every
 //                               kind of instruction, compared with FILE,
 //                               the bytes tinker/tests/a64_list wrote
@@ -28,6 +32,7 @@ import { readTinker, readReport } from "reader/reader";
 import { readerChecks, shortName } from "reader/checks";
 import { readSource, checkTinker, checkReport } from "checker/checker";
 import { a64Checks } from "maker/checks";
+import { makeReport } from "maker/maker";
 
 let words = args();
 
@@ -35,6 +40,8 @@ if (words.length > 0 && words[0] == "-builtin") {
     let builtinPath = "";
     let libs: string[] = [];
     let types = false;
+    let made = false;
+    let debug = false;
     let file = "";
     for (let i = 0; i < words.length; i++) {
         if (words[i] == "-builtin" && i + 1 < words.length) {
@@ -45,12 +52,16 @@ if (words.length > 0 && words[0] == "-builtin") {
             libs = [...libs, words[i]];
         } else if (words[i] == "-types") {
             types = true;
+        } else if (words[i] == "-made") {
+            made = true;
+        } else if (words[i] == "-debug") {
+            debug = true;
         } else {
             file = words[i];
         }
     }
     if (builtinPath == "" || file == "") {
-        print("usage: tk -builtin FILE [-lib FOLDER]... [-types] FILE");
+        print("usage: tk -builtin FILE [-lib FOLDER]... [-types | -made [-debug]] FILE");
         exit(2);
     }
     let builtin, builtinOk = readSource(builtinPath);
@@ -60,6 +71,13 @@ if (words.length > 0 && words[0] == "-builtin") {
         exit(2);
     }
     let checked = checkTinker(program, builtin, libs);
+    if (made) {
+        let lines, count = makeReport(checked, debug);
+        for (const line of lines) {
+            print(line);
+        }
+        exit(count > 0 ? 1 : 0);
+    }
     let lines, count = checkReport(checked, types);
     for (const line of lines) {
         print(line);

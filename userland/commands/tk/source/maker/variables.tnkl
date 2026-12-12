@@ -1,0 +1,182 @@
+// Variables, for the code maker (the "Variables" part of tinker/gen.c,
+// written again in Tinker): where each is kept (a global, a frame place,
+// or a box an arrow shares), loading and storing them, and fitting a
+// value to where it goes (an int where a float is wanted, an int where
+// int | none is wanted).
+
+import { A64, fp, sp, xzr, ldr, str, addImm, mov, stpPre, ldpPost } from "maker/a64";
+import { MKind, kind, counted, boxedOf } from "maker/types";
+import {
+    Maker, registers, x17, functionBoxes, boxValue, later, address, globalsSymbol, moveSp, retain,
+    callC, push, pop, shapeOf, loadShape, toDecimal, Shape
+} from "maker/state";
+
+// Does variable v hold a counted value?
+export function holdsCounted(g: Maker, v: int): bool {
+    return counted(kind(g.types, g.nodes[v].type));
+}
+
+// Where the arrow being made keeps v's box, from around it.
+function captureAt(g: Maker, v: int): Maker, int {
+    if (g.fn != 0) {
+        let captures = g.nodes[g.fn].captures;
+        for (let i = 0; i < captures.length; i++) {
+            if (captures[i] == v) {
+                return g, functionBoxes + i * 8;
+            }
+        }
+    }
+    g = later(g, v, `${g.nodes[v].text} can't be reached here (a bug in Tinker)`);
+    return g, functionBoxes;
+}
+
+// reg = v's box: its own, or, from around an arrow, the arrow's.
+export function boxOf(g: Maker, a: A64, reg: int, v: int): Maker, A64 {
+    if (g.nodes[v].owner == g.fn) {
+        return g, ldr(a, reg, fp, g.slots[v]);
+    }
+    a = ldr(a, reg, fp, g.self);
+    let at = 0;
+    g, at = captureAt(g, v);
+    return g, ldr(a, reg, reg, at);
+}
+
+// reg = the address where v's value is kept: a global, a frame place, or
+// inside its box.
+export function valuePlace(g: Maker, a: A64, reg: int, v: int): Maker, A64 {
+    if (g.nodes[v].global) {
+        return address(g, a, reg, globalsSymbol, g.slots[v]);
+    }
+    if (g.nodes[v].boxed) {
+        g, a = boxOf(g, a, reg, v);
+        return g, addImm(a, reg, reg, boxValue);
+    }
+    return g, moveSp(a, reg, fp, g.slots[v]);
+}
+
+export function loadVar(g: Maker, a: A64, reg: int, v: int): Maker, A64 {
+    g, a = valuePlace(g, a, x17, v);
+    a = ldr(a, reg, x17, 0);
+    if (holdsCounted(g, v)) {
+        a = retain(a, reg);
+    }
+    return g, a;
+}
+
+// Straight into the place, for one known to be empty.
+export function storeVar(g: Maker, a: A64, reg: int, v: int): Maker, A64 {
+    g, a = valuePlace(g, a, x17, v);
+    return g, str(a, reg, x17, 0);
+}
+
+// x0 = a new box holding x0, a value of v's type.
+export function newBox(g: Maker, a: A64, at: int, v: int): Maker, A64 {
+    a = mov(a, 1, 0);
+    let sh: Shape = { symbol: "", addend: 0 };
+    g, sh = shapeOf(g, g.nodes[v].type);
+    g, a = loadShape(g, a, 0, sh);
+    return callC(g, a, at, "tk_rt_box_new");
+}
+
+// x0 goes into a variable's own place, which gives up what it held.
+export function swapInto(g: Maker, a: A64, at: int, slot: int): Maker, A64 {
+    a = ldr(a, 1, fp, slot);
+    a = str(a, 0, fp, slot);
+    a = mov(a, 0, 1);
+    return callC(g, a, at, "tk_rt_release");
+}
+
+// The values in x0 up go into vars. A counted value's place gives up the
+// value it had (0 at first, which tk_rt_release passes over). `fresh`
+// for a let (and each round of a for ... of): as in JavaScript, each is a
+// new variable, so a boxed one gets a new box, and an arrow made before
+// keeps the old one.
+export function storeVars(g: Maker, a: A64, at: int, vars: int[], fresh: bool): Maker, A64 {
+    let work = false;
+    for (const v of vars) {
+        work = work || holdsCounted(g, v) || g.nodes[v].boxed;
+    }
+    if (!work) {
+        for (let i = 0; i < vars.length; i++) {
+            g, a = storeVar(g, a, i, vars[i]);
+        }
+        return g, a;
+    }
+    for (let i = 0; i < vars.length; i++) {
+        a = push(a, i);
+    }
+    for (let i = 0; i < vars.length; i++) {
+        let v = vars[i];
+        a = ldr(a, 0, sp, (vars.length - 1 - i) * 16);
+        if (g.nodes[v].boxed && fresh) {
+            g, a = newBox(g, a, at, v);
+            g, a = swapInto(g, a, at, g.slots[v]);
+        } else if (holdsCounted(g, v)) {
+            g, a = valuePlace(g, a, x17, v);
+            a = ldr(a, 1, x17, 0);
+            a = str(a, 0, x17, 0);
+            a = mov(a, 0, 1);
+            g, a = callC(g, a, at, "tk_rt_release");
+        } else {
+            g, a = storeVar(g, a, 0, v);
+        }
+    }
+    return g, moveSp(a, sp, sp, vars.length * 16);
+}
+
+// A for loop's boxed variable before each step: a new box with its value,
+// as JavaScript gives each round its own (an arrow made in a round keeps
+// that round's).
+export function rebox(g: Maker, a: A64, at: int, v: int): Maker, A64 {
+    g, a = loadVar(g, a, 0, v);
+    g, a = newBox(g, a, at, v);
+    return swapInto(g, a, at, g.slots[v]);
+}
+
+// reg = a new box holding reg, a value of type `inner`; every other
+// register is kept, as the box is made in C.
+export function wrap(g: Maker, a: A64, reg: int, inner: int): Maker, A64 {
+    for (let r = 0; r < registers; r += 2) {
+        a = stpPre(a, r, r + 1, sp, -16);
+    }
+    let kept = ((registers >> 1) - 1 - (reg >> 1)) * 16 + (reg % 2) * 8;     // where reg was saved
+    a = ldr(a, 1, sp, kept);
+    let sh: Shape = { symbol: "", addend: 0 };
+    g, sh = shapeOf(g, inner);
+    g, a = loadShape(g, a, 0, sh);
+    g, a = callC(g, a, g.here, "tk_rt_box_new");
+    a = str(a, 0, sp, kept);
+    for (let r = registers - 2; r >= 0; r -= 2) {
+        a = ldpPost(a, r, r + 1, sp, 16);
+    }
+    return g, a;
+}
+
+// x0 = what the box in x0 holds; the box's reference is given up.
+export function unwrap(g: Maker, a: A64, at: int): Maker, A64 {
+    a = ldr(a, 1, 0, boxValue);
+    a = push(a, 1);
+    g, a = callC(g, a, at, "tk_rt_release");
+    return g, pop(a, 0);
+}
+
+// reg holds a value of kind `from`, going where type `to` is wanted: an
+// int where a float is wanted becomes a decimal there, and an int, float
+// or bool where one may be none goes into a box.
+export function fit(g: Maker, a: A64, reg: int, from: MKind, to: int): Maker, A64 {
+    if (to == 0) {
+        return g, a;
+    }
+    let k = kind(g.types, to);
+    if (from == "int" && k == "float") {
+        a = toDecimal(a, reg);
+    }
+    if (k == "boxed" && (from == "int" || from == "float" || from == "bool")) {
+        let inner = boxedOf(g.types, to);
+        if (from == "int" && kind(g.types, inner) == "float") {
+            a = toDecimal(a, reg);
+        }
+        g, a = wrap(g, a, reg, inner);
+    }
+    return g, a;
+}

@@ -1,0 +1,288 @@
+// Lists, bytes and records, for the code maker (tinker/gen.c's list_of,
+// list_from, record_of and empty, written again in Tinker): a new one
+// made from its values, grown in place for v = [...v, x], and the empty
+// value of any type.
+
+import { A64, sp, ldr, str, mov, movImm } from "maker/a64";
+import { kind, counted, solid, mayBeNone, fieldPlace, fieldAt } from "maker/types";
+import {
+    Maker, address, dataSymbol, addString, callC, push, pop, moveSp, kindOfNode, shapeOf, loadShape, Shape,
+    retain, listItems, recordFields
+} from "maker/state";
+import { fit, valuePlace } from "maker/variables";
+import { value } from "maker/values";
+
+// The runtime's functions for building a list, or bytes (lists.c, bytes.c).
+type Builder = {
+    add: string;
+    concat: string;
+    take: string;
+};
+
+function builder(g: Maker, t: int): Builder {
+    if (kind(g.types, t) == "bytes") {
+        return { add: "tk_rt_bytes_add", concat: "tk_rt_bytes_concat", take: "tk_rt_bytes_take" };
+    }
+    return { add: "tk_rt_list_add", concat: "tk_rt_list_concat", take: "tk_rt_list_take" };
+}
+
+// Do values of types a and b have the same shape (as shapeOf makes them)?
+// Then a list of a's can become a list of b's as it is. Types that hold
+// themselves, past a few levels, are taken as different, which is only
+// slower.
+function sameLayout(g: Maker, a: int, b: int, depth: int): bool {
+    if (a == b) {
+        return true;
+    }
+    let ka = kind(g.types, a);
+    let kb = kind(g.types, b);
+    let textA = ka == "string" || ka == "text" || ka == "error";
+    let textB = kb == "string" || kb == "text" || kb == "error";
+    if (textA || textB) {
+        return textA && textB;
+    }
+    if (ka != kb || depth > 8) {
+        return false;
+    }
+    let sa = g.types[solid(g.types, a)];
+    let sb = g.types[solid(g.types, b)];
+    if (ka == "list") {
+        return sameLayout(g, sa.of, sb.of, depth + 1);
+    }
+    if (ka == "map") {
+        return sameLayout(g, sa.key, sb.key, depth + 1) && sameLayout(g, sa.of, sb.of, depth + 1);
+    }
+    if (ka != "record") {
+        return true;
+    }
+    if (sa.fields.length != sb.fields.length) {
+        return false;
+    }
+    for (let i = 0; i < sa.fields.length; i++) {
+        if (!sameLayout(g, fieldAt(g.types, a, i).type, fieldAt(g.types, b, i).type, depth + 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Can [...a, x] grow a itself? Only if a's items are laid out as the new
+// list's are; bytes always are.
+export function growsFrom(g: Maker, spread: int, t: int): bool {
+    if (g.nodes[spread].kind != "..." || g.nodes[spread].a == 0) {
+        return false;
+    }
+    let from = g.nodes[spread].a;
+    if (kind(g.types, t) == "bytes") {
+        return kindOfNode(g, from) == "bytes";
+    }
+    return kindOfNode(g, from) == "list" && sameLayout(g, g.nodes[from].type, t, 0);
+}
+
+// The type of each item of a list of type t: 0 for bytes.
+function itemType(g: Maker, t: int): int {
+    if (kind(g.types, t) == "bytes") {
+        return 0;
+    }
+    return g.types[solid(g.types, t)].of;
+}
+
+// A new list (or bytes) of type t from these values (and ...lists) into
+// x0. Each int going where a float is kept becomes a decimal; each byte
+// is checked by the runtime. `taking`, or 0: the variable being set to
+// this list, for v = [...v, x].
+export function listOf(g: Maker, a: A64, at: int, t: int, items: int[], taking: int): Maker, A64 {
+    let raw = kind(g.types, t) == "bytes";
+    let of = itemType(g, t);
+    let b = builder(g, t);
+    if (items.length > 0 && growsFrom(g, items[0], t)) {
+        return listFrom(g, a, t, items, taking);
+    }
+    let spreads = false;
+    for (const item of items) {
+        spreads = spreads || g.nodes[item].kind == "...";
+    }
+    if (raw) {
+        a = movImm(a, 0, spreads ? 0 : items.length);
+        g, a = callC(g, a, at, "tk_rt_bytes_new");
+    } else {
+        let sh: Shape = { symbol: "", addend: 0 };
+        g, sh = shapeOf(g, t);
+        g, a = loadShape(g, a, 0, sh);
+        a = movImm(a, 1, spreads ? 0 : items.length);
+        g, a = callC(g, a, at, "tk_rt_list_new");
+    }
+    a = push(a, 0);
+    for (let i = 0; i < items.length; i++) {
+        let item = items[i];
+        let isSpread = g.nodes[item].kind == "...";
+        if (isSpread) {
+            g, a = value(g, a, g.nodes[item].a);
+        } else {
+            g, a = value(g, a, item);
+            g, a = fit(g, a, 0, kindOfNode(g, item), of);
+        }
+        if (spreads) {
+            a = mov(a, 1, 0);
+            a = pop(a, 0);
+            g, a = callC(g, a, item, isSpread ? b.concat : b.add);
+            a = push(a, 0);
+        } else if (raw) {                       // checked: 0 to 255
+            a = mov(a, 2, 0);
+            a = movImm(a, 1, i);
+            a = ldr(a, 0, sp, 0);
+            g, a = callC(g, a, item, "tk_rt_bytes_put");
+        } else {
+            a = ldr(a, 1, sp, 0);
+            a = str(a, 0, 1, listItems + i * 8);
+        }
+    }
+    return g, pop(a, 0);
+}
+
+// [...a, x, ...b] into x0, starting from a itself rather than an empty
+// list: one held only here grows where it is, and a shared one is copied
+// first, as any change to a list is. Every value is worked out first, in
+// order, and kept on the stack; then, for v = [...v, x], v lets go of its
+// list if nobody else holds it, and the rest are added. So v = [...v, x]
+// adds one item without copying the list.
+function listFrom(g: Maker, a: A64, t: int, items: int[], taking: int): Maker, A64 {
+    g, a = listValues(g, a, t, items);
+    return listFinish(g, a, t, items, taking, false);
+}
+
+// The first half: a's list, then each value after it, pushed in order.
+export function listValues(g: Maker, a: A64, t: int, items: int[]): Maker, A64 {
+    let of = itemType(g, t);
+    g, a = value(g, a, g.nodes[items[0]].a);
+    a = push(a, 0);
+    for (let i = 1; i < items.length; i++) {
+        let item = items[i];
+        if (g.nodes[item].kind == "...") {
+            g, a = value(g, a, g.nodes[item].a);
+        } else {
+            g, a = value(g, a, item);
+            g, a = fit(g, a, 0, kindOfNode(g, item), of);
+        }
+        a = push(a, 0);
+    }
+    return g, a;
+}
+
+// The second half: the place being set lets go of the list if nobody else
+// holds it, and the rest are added, giving the list in x0. The place is
+// `taking`'s, or with placeOnTop, an address pushed after the values,
+// which ends in x1.
+export function listFinish(g: Maker, a: A64, t: int, items: int[], taking: int, placeOnTop: bool): Maker, A64 {
+    let b = builder(g, t);
+    let rest = items.length - 1;
+    let top = placeOnTop ? 16 : 0;
+    let base = top + rest * 16;                 // where the list is kept, on the stack
+    if (taking != 0 || placeOnTop) {
+        a = ldr(a, 0, sp, base);
+        if (taking != 0) {
+            g, a = valuePlace(g, a, 1, taking);
+        } else {
+            a = ldr(a, 1, sp, 0);
+        }
+        g, a = callC(g, a, items[0], b.take);
+        a = str(a, 0, sp, base);
+    }
+    for (let i = 1; i < items.length; i++) {
+        a = ldr(a, 0, sp, base);
+        a = ldr(a, 1, sp, top + (rest - i) * 16);
+        g, a = callC(g, a, items[i], g.nodes[items[i]].kind == "..." ? b.concat : b.add);
+        a = str(a, 0, sp, base);
+    }
+    a = ldr(a, 0, sp, base);
+    if (placeOnTop) {
+        a = ldr(a, 1, sp, 0);
+    }
+    return g, moveSp(a, sp, sp, base + 16);
+}
+
+// A record of type t into x0: { name: value, ...other }, in order, so a
+// later field takes the place of one copied before it.
+export function recordOf(g: Maker, a: A64, n: int, t: int): Maker, A64 {
+    let sh: Shape = { symbol: "", addend: 0 };
+    g, sh = shapeOf(g, t);
+    g, a = loadShape(g, a, 0, sh);
+    g, a = callC(g, a, n, "tk_rt_record_new");
+    a = push(a, 0);
+    for (const f of g.nodes[n].items) {
+        let field = g.nodes[f];
+        if (field.kind == "field") {
+            let at = fieldPlace(g.types, t, field.text);
+            let want = fieldAt(g.types, t, at).type;
+            g, a = value(g, a, field.a);
+            g, a = fit(g, a, 0, kindOfNode(g, field.a), want);
+            a = mov(a, 2, 0);
+            a = movImm(a, 1, at);
+            a = ldr(a, 0, sp, 0);
+            g, a = callC(g, a, f, "tk_rt_record_put");
+            continue;
+        }
+        let from = g.nodes[field.a].type;               // ...other: each of its fields
+        g, a = value(g, a, field.a);
+        a = push(a, 0);
+        for (const ff of g.types[solid(g.types, from)].fields) {
+            a = ldr(a, 0, sp, 0);
+            a = ldr(a, 2, 0, recordFields + fieldPlace(g.types, from, ff.name) * 8);
+            if (counted(kind(g.types, ff.type))) {
+                a = retain(a, 2);
+            }
+            a = movImm(a, 1, fieldPlace(g.types, t, ff.name));
+            a = ldr(a, 0, sp, 16);
+            g, a = callC(g, a, f, "tk_rt_record_put");
+        }
+        a = pop(a, 0);
+        g, a = callC(g, a, f, "tk_rt_release");
+    }
+    return g, pop(a, 0);
+}
+
+// The empty value of type t into x0: 0, false, 0.0, "", [], empty bytes
+// or map, or a record of those.
+export function empty(g: Maker, a: A64, at: int, t: int): Maker, A64 {
+    let k = kind(g.types, t);
+    let sh: Shape = { symbol: "", addend: 0 };
+    if (mayBeNone(g.types, t)) {
+        return g, movImm(a, 0, 0);              // none
+    }
+    if (k == "bytes") {
+        a = movImm(a, 0, 0);
+        return callC(g, a, at, "tk_rt_bytes_new");
+    }
+    if (k == "map") {
+        g, sh = shapeOf(g, t);
+        g, a = loadShape(g, a, 0, sh);
+        return callC(g, a, at, "tk_rt_map_new");
+    }
+    if (k == "list") {
+        g, sh = shapeOf(g, t);
+        g, a = loadShape(g, a, 0, sh);
+        a = movImm(a, 1, 0);
+        return callC(g, a, at, "tk_rt_list_new");
+    }
+    if (k == "record") {
+        g, sh = shapeOf(g, t);
+        g, a = loadShape(g, a, 0, sh);
+        g, a = callC(g, a, at, "tk_rt_record_new");
+        let count = g.types[solid(g.types, t)].fields.length;
+        for (let i = 0; i < count; i++) {
+            a = push(a, 0);
+            g, a = empty(g, a, at, fieldAt(g.types, t, i).type);
+            a = mov(a, 2, 0);
+            a = movImm(a, 1, i);
+            a = pop(a, 0);
+            g, a = callC(g, a, at, "tk_rt_record_put");
+        }
+        return g, a;
+    }
+    if (counted(k)) {
+        let text = 0;
+        g, text = addString(g, "");
+        return address(g, a, 0, dataSymbol, text);
+    }
+    return g, movImm(a, 0, 0);
+}

@@ -1,0 +1,164 @@
+// Debugging, for the code maker (tinker/gen.c's debug_ part, written again
+// in Tinker): with -debug, made code calls the runtime before each
+// statement (runtime/debug.c may stop there), and as each function starts
+// and ends; and each function, and the globals, get a table of their
+// variables, so Tinker Workshop's Debug can show them.
+
+import { A64, fp, mov } from "maker/a64";
+import { kind, solid, boxedOf } from "maker/types";
+import { Maker, callC, address, addData, le64, dataSymbol } from "maker/state";
+
+// The room for a variable's type in words, as debug.c reads it, in bytes.
+const typeRoom = 511;
+
+// How deep debug.c looks inside a value's type.
+const typeDepth = 4;
+
+// A variable's kind, as debug.c shows it.
+function debugKind(g: Maker, v: int): int {
+    switch (kind(g.types, g.nodes[v].type)) {
+        case "int": { return 1; }
+        case "float": { return 2; }
+        case "bool": { return 3; }
+        case "string", "text": { return 4; }
+        case "list": { return 5; }
+        case "record": { return 6; }
+        case "handle": { return 7; }
+        case "function": { return 8; }
+    }
+    return 0;
+}
+
+// A type, as debug.c reads it to look inside a value: i f b s h F (int,
+// float, bool, string, handle, function), [X a list of X,
+// {name:X,...} a record, BX an X kept in a box (int | none...), ?
+// anything else. Deeper than 4 is ?. Added to `out`, as long as it fits.
+function debugType(g: Maker, t: int, out: bytes, depth: int): bytes {
+    let k = kind(g.types, t);
+    let c = 0;
+    if (k == "int") {
+        c = 105;                                // i
+    } else if (k == "float") {
+        c = 102;                                // f
+    } else if (k == "bool") {
+        c = 98;                                 // b
+    } else if (k == "string" || k == "text") {
+        c = 115;                                // s
+    } else if (k == "handle") {
+        c = 104;                                // h
+    } else if (k == "function") {
+        c = 70;                                 // F
+    }
+    if (k == "boxed" && out.length + 2 < typeRoom) {    // int | none...: a box, or none
+        out = [...out, 66];                     // B
+        return debugType(g, boxedOf(g.types, t), out, depth);
+    }
+    let r = g.types[solid(g.types, t)];
+    if (c == 0 && depth < typeDepth && k == "list" && r.of != 0 && out.length + 2 < typeRoom) {
+        out = [...out, 91];                     // [
+        return debugType(g, r.of, out, depth + 1);
+    }
+    if (c == 0 && depth < typeDepth && k == "record" && out.length + 2 < typeRoom) {
+        out = [...out, 123];                    // {
+        for (let i = 0; i < r.fields.length; i++) {
+            let name = bytes(r.fields[i].name);
+            if (out.length + name.length + 4 >= typeRoom) {
+                break;
+            }
+            if (i > 0) {
+                out = [...out, 44];             // ,
+            }
+            out = [...out, ...name, 58];        // name:
+            out = debugType(g, r.fields[i].type, out, depth + 1);
+        }
+        if (out.length + 1 < typeRoom) {
+            out = [...out, 125];                // }
+        }
+        return out;
+    }
+    if (out.length + 1 < typeRoom) {
+        out = [...out, c != 0 ? c : 63];        // ?
+    }
+    return out;
+}
+
+// Before a statement: debug.c may stop here (at its line, in tk_rt_where).
+export function debugLine(g: Maker, a: A64, n: int): Maker, A64 {
+    if (g.debug && g.nodes[n].kind != "block") {
+        return callC(g, a, n, "tk_rt_debug_line");
+    }
+    return g, a;
+}
+
+// reg = the address of the table made later for this function (or the
+// globals), its fix-ups noted in tableFix.
+export function debugTableAddress(g: Maker, a: A64, reg: int): Maker, A64 {
+    g.tableFix = g.fixups.length;
+    return address(g, a, reg, dataSymbol, 0);
+}
+
+// A function starting: x0 its table (made at its end), x1 its frame.
+// Where its table's address is to be filled in.
+export function debugEnter(g: Maker, a: A64, at: int): Maker, A64, int {
+    if (!g.debug) {
+        return g, a, 0;
+    }
+    g, a = debugTableAddress(g, a, 0);
+    let fix = g.tableFix;
+    a = mov(a, 1, fp);
+    g, a = callC(g, a, at, "tk_rt_debug_enter");
+    return g, a, fix;
+}
+
+// The table: the name and file, then each variable's name, kind, where
+// it's kept (0 a global, 1 the frame, 2 a box in the frame), its place and
+// line, and its type (debugType); its address filled in where
+// debugTableAddress asked. An arrow's variables from around it come after
+// its own: kept in the arrow's boxes, the arrow itself at g.self.
+export function debugTable(g: Maker, name: string, own: int[], fix: int, arrow: int): Maker {
+    let vars = own;
+    if (arrow != 0) {
+        vars = [...vars, ...g.nodes[arrow].captures];
+    }
+    // The names first, so the table itself is in one piece.
+    let nameAt = 0;
+    let ignore = 0;
+    g, nameAt = addData(g, [...bytes(name), 0], 1);
+    let names: int[] = [];
+    let types: int[] = [];
+    for (const v of vars) {
+        let at = 0;
+        g, at = addData(g, [...bytes(g.nodes[v].text), 0], 1);
+        names = [...names, at];
+        let words: bytes = [];
+        words = debugType(g, g.nodes[v].type, words, 0);
+        g, at = addData(g, [...words, 0], 1);
+        types = [...types, at];
+    }
+    let at = 0;
+    g, at = addData(g, [...le64(nameAt), ...le64(g.fileNameAt), ...le64(vars.length)], 8);
+    for (let i = 0; i < vars.length; i++) {
+        let v = vars[i];
+        let node = g.nodes[v];
+        let where = 1;
+        if (node.global) {
+            where = 0;
+        } else if (node.boxed) {
+            where = 2;
+        }
+        let slot = g.slots[v];
+        let line = node.line;
+        if (i >= own.length && !node.global) {      // from around it: box i - own of the arrow
+            where = 3;
+            slot = g.self | (i - own.length) << 32;
+            line = 0;
+        }
+        g, ignore = addData(g, [...le64(names[i]), ...le64(debugKind(g, v)), ...le64(where), ...le64(slot),
+                                ...le64(line), ...le64(types[i])], 8);
+    }
+    if (fix + 1 < g.fixups.length) {
+        g.fixups[fix].addend = at;
+        g.fixups[fix + 1].addend = at;
+    }
+    return g;
+}

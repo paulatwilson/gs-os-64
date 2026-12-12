@@ -1,0 +1,342 @@
+// Setting, for the code maker (tinker/gen.c's assignment, set_inside and
+// moves, written again in Tinker): v = x and v += x, setting inside a
+// value (list[i] = x, p.lives += 1), and v = f(v) handing v's value over
+// rather than sharing it.
+
+import { Tok } from "reader/tokens";
+import { deepest } from "checker/types";
+import { A64, sp, xzr, ldr, str, ldrb, strb, mov, movImm, cmpImm, bCond } from "maker/a64";
+import { kind, kindAt, counted, isText, fieldPlace } from "maker/types";
+import {
+    Maker, registers, later, callC, push, pop, moveSp, kindOfNode, storable, stopLabel, stopNotAByte
+} from "maker/state";
+import { fit, valuePlace, loadVar, storeVars, unwrap } from "maker/variables";
+import { operate, decimalOperate, stringOperate } from "maker/operators";
+import { value } from "maker/values";
+import { listOf, listValues, listFinish, growsFrom, empty } from "maker/lists";
+
+// A variable kept in the frame of the function being made: not a global,
+// nor in a box an arrow shares. So nothing else can read or change it
+// while a value is worked out (setting is a statement, never a value).
+export function plainLocal(g: Maker, v: int): bool {
+    return v != 0 && g.nodes[v].kind == "var" && !g.nodes[v].global && !g.nodes[v].boxed &&
+           g.nodes[v].owner == g.fn;
+}
+
+// How many times n names v, anywhere inside it.
+function uses(g: Maker, n: int, v: int): int {
+    if (n == 0) {
+        return 0;
+    }
+    let node = g.nodes[n];
+    let count = node.kind == "name" && node.decl == v ? 1 : 0;
+    count += uses(g, node.a, v) + uses(g, node.b, v) + uses(g, node.c, v) + uses(g, node.d, v);
+    for (const item of node.items) {
+        count += uses(g, item, v);
+    }
+    for (const item of node.more) {
+        count += uses(g, item, v);
+    }
+    return count;
+}
+
+// v = f(v), v, x = f(v), and either with try: when v is a plain local
+// holding a counted value, f is a Tinker function of the program's own,
+// and v is named only once on the right, as one of f's inputs, v hands its
+// value over rather than sharing it. v is set again straight after, and
+// nothing can read it before. `b` is the value worked out; `vars` the
+// variables set from it, or none (`anyVar`) for return f(v), where every
+// variable is given up straight after, so any plain local may hand its
+// value over.
+export function moves(g: Maker, b: int, vars: int[], anyVar: bool): Maker {
+    let c = b;
+    if (c != 0 && g.nodes[c].kind == "try") {
+        c = g.nodes[c].a;
+    }
+    if (c == 0 || g.nodes[c].kind != "call" || g.nodes[c].a == 0 || g.nodes[g.nodes[c].a].kind != "name") {
+        return g;
+    }
+    let fn = g.nodes[g.nodes[c].a].decl;
+    let items = g.nodes[c].items;
+    if (fn == 0 || g.nodes[fn].kind != "function" || g.nodes[fn].external || g.nodes[fn].items.length != items.length) {
+        return g;
+    }
+    let inputs = 0;
+    for (let i = 0; i < items.length && i < 32; i++) {
+        let input = items[i];
+        if (input == 0 || g.nodes[input].kind != "name" || !plainLocal(g, g.nodes[input].decl)) {
+            continue;
+        }
+        let decl = g.nodes[input].decl;
+        let k = kind(g.types, g.nodes[decl].type);
+        if (!counted(k) || k == "boxed" || kindOfNode(g, input) != k ||
+            kind(g.types, g.nodes[g.nodes[fn].items[i]].type) != k) {
+            continue;
+        }
+        let target = anyVar;
+        for (const v of vars) {
+            target = target || v == decl;
+        }
+        if (target && uses(g, b, decl) == 1) {
+            inputs = inputs | 1 << i;
+        }
+    }
+    if (inputs != 0) {
+        g.moveCall = c;
+        g.moveInputs = inputs;
+    }
+    return g;
+}
+
+// Are a and b the same place, p.items[i] and p.items[i], with each index
+// an int written out or a plain local, so nothing worked out on the right
+// of the = can move it?
+function samePlace(g: Maker, a: int, b: int): bool {
+    if (a == 0 || b == 0 || g.nodes[a].kind != g.nodes[b].kind) {
+        return false;
+    }
+    let na = g.nodes[a];
+    let nb = g.nodes[b];
+    switch (na.kind) {
+        case "name": {
+            return na.decl != 0 && na.decl == nb.decl && plainLocal(g, na.decl);
+        }
+        case "member": {
+            return na.op != "?." && nb.op != "?." && na.text == nb.text && samePlace(g, na.a, nb.a);
+        }
+        case "index": {
+            if (na.b == 0 || nb.b == 0 || g.nodes[na.b].kind != g.nodes[nb.b].kind) {
+                return false;
+            }
+            if (g.nodes[na.b].kind == "int") {
+                if (g.nodes[na.b].value != g.nodes[nb.b].value) {
+                    return false;
+                }
+            } else if (g.nodes[na.b].kind != "name" || !samePlace(g, na.b, nb.b)) {
+                return false;
+            }
+            return samePlace(g, na.a, nb.a);
+        }
+    }
+    return false;
+}
+
+// x0 = x0 op x1, worked out as a value of kind k would be.
+function workOut(g: Maker, a: A64, k: int, op: Tok, at: int): Maker, A64 {
+    let mk = kind(g.types, k);
+    if (mk == "float") {
+        return decimalOperate(g, a, op, at);
+    }
+    if (isText(mk)) {
+        return stringOperate(g, a, op, at);
+    }
+    return operate(g, a, op, at);
+}
+
+// Setting inside a value: list[i] = x, p.lives += 1, team[1].lives = 2.
+// From the variable's place, each step asks the runtime where the next
+// item or field is kept, making each value on the way one held only
+// there (copying any that's shared: values, not shared). The last place
+// is then set: its old value given up, or worked on with +=.
+function setInside(g: Maker, a: A64, n: int, t: int): Maker, A64 {
+    let steps: int[] = [];
+    let root = t;
+    while ((g.nodes[root].kind == "index" || g.nodes[root].kind == "member") && steps.length < deepest) {
+        steps = [...steps, root];
+        root = g.nodes[root].a;
+    }
+    if (g.nodes[root].kind != "name" || g.nodes[root].decl == 0 || g.nodes[g.nodes[root].decl].kind != "var") {
+        return later(g, t, "only something inside a variable can be set"), a;
+    }
+    let decl = g.nodes[root].decl;
+    // Bytes and maps only as the last step: b[i] = x, m[k] += 1.
+    for (let i = 0; i < steps.length; i++) {
+        let on = g.nodes[steps[i]].a;
+        let k = kindOfNode(g, on);
+        let ok = k == "record";
+        if (g.nodes[steps[i]].kind == "index") {
+            ok = k == "list" || ((k == "bytes" || k == "map") && i == 0);
+        }
+        if (ok) {
+            g, ok = storable(g, on, g.nodes[on].type);
+        }
+        if (!ok) {
+            return later(g, steps[i], "setting this isn't made yet"), a;
+        }
+    }
+    let last = kindOfNode(g, g.nodes[steps[0]].a);
+    let node = g.nodes[n];
+    let tType = g.nodes[t].type;
+    // p.items = [...p.items, x], the place a plain local's with each index
+    // written out or a plain local: the place lets go of its list once it's
+    // found, as v = [...v, x] does, so the list grows in place.
+    let b = node.b;
+    let placeKind = kind(g.types, tType);
+    let grows = node.op == "=" && b != 0 && g.nodes[b].kind == "list" && g.nodes[b].items.length > 0 &&
+                g.nodes[b].type != 0 && (placeKind == "list" || placeKind == "bytes") &&
+                growsFrom(g, g.nodes[b].items[0], g.nodes[b].type) &&
+                samePlace(g, g.nodes[g.nodes[b].items[0]].a, t);
+    for (let i = 0; grows && i < steps.length; i++) {
+        let k = kindOfNode(g, g.nodes[steps[i]].a);
+        grows = k == "list" || k == "record";
+    }
+    if (grows) {
+        g.here = b;
+        let ok = false;
+        g, ok = storable(g, b, g.nodes[b].type);
+        if (!ok) {
+            return g, a;
+        }
+        g, a = listValues(g, a, g.nodes[b].type, g.nodes[b].items);
+    } else {
+        g, a = value(g, a, b);                  // the value, then each list index, outermost first
+        g, a = fit(g, a, 0, kindOfNode(g, b), tType);
+        a = push(a, 0);
+    }
+    for (let i = steps.length - 1; i >= 0; i--) {
+        if (g.nodes[steps[i]].kind == "index") {
+            g, a = value(g, a, g.nodes[steps[i]].b);
+            a = push(a, 0);
+        }
+    }
+    // x0 = the variable's place, then each step's.
+    g, a = valuePlace(g, a, 0, decl);
+    let indexes = 0;
+    for (const s of steps) {
+        if (g.nodes[s].kind == "index") {
+            indexes += 1;
+        }
+    }
+    let index = 0;
+    for (let i = steps.length - 1; i >= 0; i--) {
+        let s = steps[i];
+        if (g.nodes[s].kind == "index" && i == 0 && last == "map") {
+            // m[k]: the key's place, added if it isn't there, holding the
+            // empty value for +=, as k wasn't there.
+            a = push(a, 0);
+            if (node.op == "=") {
+                a = movImm(a, 0, 0);
+            } else {
+                g, a = empty(g, a, n, tType);
+            }
+            a = mov(a, 2, 0);
+            a = pop(a, 0);
+            a = ldr(a, 1, sp, (indexes - 1 - index) * 16);
+            index += 1;
+            g, a = callC(g, a, s, "tk_rt_map_slot");     // takes the key's reference
+        } else if (g.nodes[s].kind == "index") {
+            a = ldr(a, 1, sp, (indexes - 1 - index) * 16);
+            index += 1;
+            g, a = callC(g, a, s, last == "bytes" && i == 0 ? "tk_rt_bytes_slot" : "tk_rt_list_slot");
+        } else {
+            a = movImm(a, 1, fieldPlace(g.types, g.nodes[g.nodes[s].a].type, g.nodes[s].text));
+            g, a = callC(g, a, s, "tk_rt_record_slot");
+        }
+    }
+    a = moveSp(a, sp, sp, indexes * 16);
+    if (grows) {
+        a = push(a, 0);                         // the place, over the list's values
+        g, a = listFinish(g, a, g.nodes[b].type, g.nodes[b].items, 0, true);
+        a = ldr(a, 2, 1, 0);                    // empty if it let go; else its old list
+        a = str(a, 0, 1, 0);
+        a = mov(a, 0, 2);
+        return callC(g, a, n, "tk_rt_release");
+    }
+    a = pop(a, 1);                              // the value; x0 is where it goes
+    if (last == "bytes" && g.nodes[steps[0]].kind == "index") {    // one byte, checked: 0 to 255
+        let bad = 0;
+        g, a, bad = stopLabel(g, a, n, stopNotAByte);
+        if (node.op != "=") {
+            a = push(a, 0);
+            a = ldrb(a, 0, 0, 0);               // the old byte, handed to the sum
+            g, a = operate(g, a, node.op, n);
+            a = mov(a, 1, 0);
+            a = pop(a, 0);
+        }
+        a = cmpImm(a, 1, 255);
+        a = bCond(a, "hi", bad);                // below 0 is a big number, unsigned
+        return g, strb(a, 1, 0, 0);
+    }
+    if (node.op == "=") {
+        a = ldr(a, 2, 0, 0);
+        a = str(a, 1, 0, 0);
+        if (counted(placeKind)) {
+            a = mov(a, 0, 2);
+            g, a = callC(g, a, n, "tk_rt_release");
+        }
+        return g, a;
+    }
+    a = push(a, 0);
+    a = ldr(a, 0, 0, 0);                        // the old value, handed to the sum
+    g, a = workOut(g, a, tType, node.op, n);
+    a = pop(a, 1);
+    return g, str(a, 0, 1, 0);
+}
+
+// v = x, several at once (v, err = f()), v += x, and setting inside a value.
+export function assignment(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let count = node.items.length;
+    for (const t of node.items) {
+        if (t != 0 && (g.nodes[t].kind == "index" || g.nodes[t].kind == "member")) {
+            if (count == 1) {
+                return setInside(g, a, n, t);
+            }
+            return later(g, t, "setting several at once, with one inside a value, isn't made yet"), a;
+        }
+        if (t == 0 || g.nodes[t].kind != "name" || g.nodes[t].decl == 0) {
+            return later(g, t, "setting fields, and items inside items, isn't made yet (slice 3)"), a;
+        }
+        let ok = false;
+        g, ok = storable(g, t, g.nodes[t].type);
+        if (!ok) {
+            return g, a;
+        }
+    }
+    if (count > registers) {
+        return later(g, n, `setting more than ${registers} at once isn't made yet`), a;
+    }
+    let vars: int[] = [];
+    for (const t of node.items) {
+        vars = [...vars, g.nodes[t].decl];
+    }
+    if (node.op == "=") {
+        let b = node.b;
+        let first = vars[0];
+        let vk = kind(g.types, g.nodes[first].type);
+        let bn = g.nodes[b];
+        if (count == 1 && b != 0 && bn.kind == "list" && bn.items.length > 0 && g.nodes[bn.items[0]].kind == "..." &&
+            g.nodes[bn.items[0]].a != 0 && g.nodes[g.nodes[bn.items[0]].a].kind == "name" &&
+            g.nodes[g.nodes[bn.items[0]].a].decl == first && (vk == "list" || vk == "bytes")) {
+            g.here = b;                         // v = [...v, x]: grows v's own list
+            let ok = false;
+            g, ok = storable(g, b, bn.type);
+            if (ok) {
+                g, a = listOf(g, a, b, bn.type, bn.items, first);
+            }
+        } else {
+            g = moves(g, b, vars, false);
+            g, a = value(g, a, b);
+            g.moveCall = 0;
+        }
+        for (let i = 0; i < count; i++) {
+            // its own type, not one narrowed
+            g, a = fit(g, a, i, kindAt(g.types, g.nodes, b, i), g.nodes[vars[i]].type);
+        }
+    } else {
+        let t = g.nodes[node.items[0]].type;
+        let first = vars[0];
+        g, a = loadVar(g, a, 0, first);
+        if (kind(g.types, g.nodes[first].type) == "boxed") {
+            g, a = unwrap(g, a, n);
+        }
+        a = push(a, 0);
+        g, a = value(g, a, node.b);
+        g, a = fit(g, a, 0, kindOfNode(g, node.b), t);
+        a = mov(a, 1, 0);
+        a = pop(a, 0);
+        g, a = workOut(g, a, t, node.op, n);
+        g, a = fit(g, a, 0, kind(g.types, t), g.nodes[first].type);    // back into its box, if it may be none
+    }
+    return storeVars(g, a, n, vars, false);
+}

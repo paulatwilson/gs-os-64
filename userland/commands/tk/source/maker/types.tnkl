@@ -1,0 +1,259 @@
+// What a value of each type is underneath, for the code maker (the
+// "Types" part of tinker/gen.c, written again in Tinker): its kind, as
+// the made code keeps it, whether it's counted, where a record's field
+// is kept. Types are the checker's, in its list (checker/types).
+
+import { Type, Field, TKind, tBad, deepest } from "checker/types";
+import { Node } from "reader/nodes";
+
+// A kind as the made code sees it: the checker's, and "boxed", an int,
+// float or bool that may be none, kept in a box.
+export type MKind = "bad" | "nothing" | "int" | "float" | "bool" | "string" | "error" | "none" |
+    "printable" | "bytes" | "text" | "list" | "record" | "union" | "named" | "results" |
+    "function" | "handle" | "map" | "boxed";
+
+// What a type stands for, past any names (tBad for one not worked out).
+export function real(ty: Type[], t: int): int {
+    let guard = 0;
+    while (t != 0 && ty[t].kind == "named" && ty[t].of != 0 && guard <= deepest) {
+        t = ty[t].of;
+        guard += 1;
+    }
+    if (t == 0 || ty[t].kind == "named") {
+        return tBad;
+    }
+    return t;
+}
+
+function realKind(ty: Type[], t: int): TKind {
+    return ty[real(ty, t)].kind;
+}
+
+// What a type stands for, past names, and past none: a value that may be
+// none is kept as the other type is, with none as 0 (Player | none is a
+// record, or 0). Only counted values can be none so far.
+export function solid(ty: Type[], t: int): int {
+    let r = real(ty, t);
+    if (ty[r].kind != "union") {
+        return r;
+    }
+    let one = 0;
+    let n = 0;
+    for (const item of ty[r].items) {
+        if (realKind(ty, item) != "none") {
+            one = item;
+            n += 1;
+        }
+    }
+    if (n == 1 && counted(kind(ty, one))) {
+        return solid(ty, one);
+    }
+    return r;
+}
+
+// Can a value of this type be none (0)? An error can (no error).
+export function mayBeNone(ty: Type[], t: int): bool {
+    let r = real(ty, t);
+    let k = ty[r].kind;
+    if (k == "error" || k == "none") {
+        return true;
+    }
+    if (k == "union") {
+        for (const item of ty[r].items) {
+            if (mayBeNone(ty, item)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// int | none, float | none, bool | none: kept in a box.
+function boxedKind(ty: Type[], t: int): bool {
+    let r = real(ty, t);
+    let one = 0;
+    let n = 0;
+    if (ty[r].kind == "union") {
+        for (const item of ty[r].items) {
+            if (realKind(ty, item) != "none") {
+                one = item;
+                n += 1;
+            }
+        }
+    }
+    if (n != 1 || !mayBeNone(ty, t)) {
+        return false;
+    }
+    let k = realKind(ty, one);
+    return k == "int" || k == "float" || k == "bool";
+}
+
+// What a value of type t is underneath. A choice of texts ("text" |
+// "desktop") is a string, like each text in it; a choice of types made in
+// C (Button | Label) is a pointer C made, like each of them.
+export function kind(ty: Type[], t: int): MKind {
+    if (t == 0) {
+        return "bad";
+    }
+    if (boxedKind(ty, t)) {
+        return "boxed";
+    }
+    let s = solid(ty, t);
+    if (ty[s].kind != "union" || ty[s].items.length == 0) {
+        return ty[s].kind;
+    }
+    let texts = true;
+    let handles = true;
+    for (const item of ty[s].items) {
+        let k = kind(ty, item);
+        texts = texts && (k == "text" || k == "none");
+        handles = handles && k == "handle";
+    }
+    if (texts) {
+        return "text";
+    }
+    if (handles) {
+        return "handle";
+    }
+    return "union";
+}
+
+// A node's value's kind.
+export function kindOf(ty: Type[], nodes: Node[], n: int): MKind {
+    if (n == 0) {
+        return "bad";
+    }
+    return kind(ty, nodes[n].type);
+}
+
+// The kind of the i-th value n gives: a call can give several.
+export function kindAt(ty: Type[], nodes: Node[], n: int, i: int): MKind {
+    if (n == 0 || nodes[n].type == 0) {
+        return "bad";
+    }
+    let t = solid(ty, nodes[n].type);
+    if (ty[t].kind == "results") {
+        if (i < ty[t].items.length) {
+            return kind(ty, ty[t].items[i]);
+        }
+        return "bad";
+    }
+    return kind(ty, t);
+}
+
+export function isText(k: MKind): bool {
+    return k == "string" || k == "text";
+}
+
+export function isNumber(k: MKind): bool {
+    return k == "int" || k == "float";
+}
+
+// A counted value (runtime.h): a string, a list, a record, a function,
+// bytes, a map...
+export function counted(k: MKind): bool {
+    return k == "string" || k == "text" || k == "list" || k == "record" || k == "function" ||
+           k == "error" || k == "boxed" || k == "handle" || k == "bytes" || k == "map";
+}
+
+// An input that's handed a string: a string, a text choice, or printable.
+export function givesText(ty: Type[], input: Node): bool {
+    let k = kind(ty, input.type);
+    return k == "string" || k == "text" || k == "printable";
+}
+
+// An input of a function made in C that's handed a counted value, which
+// C borrows: a string (or text made for a printable), a function, a list...
+export function borrowed(ty: Type[], input: Node): bool {
+    return givesText(ty, input) || counted(kind(ty, input.type));
+}
+
+// Can a variable keep a value of this type?
+export function keepable(ty: Type[], t: int, depth: int): bool {
+    let k = kind(ty, t);
+    if (k == "int" || k == "float" || k == "bool" || k == "string" || k == "text" || k == "function" ||
+        k == "error" || k == "boxed" || k == "handle" || k == "bytes") {
+        return true;
+    }
+    if (depth >= 64) {
+        return false;
+    }
+    let r = ty[solid(ty, t)];
+    if (k == "list") {
+        return r.of != 0 && keepable(ty, r.of, depth + 1);
+    }
+    if (k == "map") {
+        return r.key != 0 && r.of != 0 && keepable(ty, r.key, depth + 1) && keepable(ty, r.of, depth + 1);
+    }
+    if (k != "record") {
+        return false;
+    }
+    for (const f of r.fields) {
+        if (!keepable(ty, f.type, depth + 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// What a boxed type holds: int for int | none.
+export function boxedOf(ty: Type[], t: int): int {
+    let r = real(ty, t);
+    for (const item of ty[r].items) {
+        if (realKind(ty, item) != "none") {
+            return item;
+        }
+    }
+    return r;
+}
+
+// A function's (or arrow's) outputs, from its type.
+export function outputCount(ty: Type[], fnType: int): int {
+    if (fnType == 0) {
+        return 0;
+    }
+    let t = ty[solid(ty, fnType)];
+    if (t.kind == "function") {
+        return t.items.length;
+    }
+    return 0;
+}
+
+export function outputType(ty: Type[], fnType: int, i: int): int {
+    return ty[solid(ty, fnType)].items[i];
+}
+
+// Does name a come before name b, byte by byte, the shorter first when
+// one starts the other (as memcmp, then the lengths)?
+function before(a: bytes, b: bytes): bool {
+    let n = a.length < b.length ? a.length : b.length;
+    for (let i = 0; i < n; i++) {
+        if (a[i] != b[i]) {
+            return a[i] < b[i];
+        }
+    }
+    return a.length < b.length;
+}
+
+// Where a record's field is kept: its fields go in the order of their
+// names (runtime.h), so this is how many names come before it.
+export function fieldPlace(ty: Type[], t: int, name: string): int {
+    let want = bytes(name);
+    let n = 0;
+    for (const f of ty[solid(ty, t)].fields) {
+        if (before(bytes(f.name), want)) {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+// The field kept at place p.
+export function fieldAt(ty: Type[], t: int, p: int): Field {
+    for (const f of ty[solid(ty, t)].fields) {
+        if (fieldPlace(ty, t, f.name) == p) {
+            return f;
+        }
+    }
+    return { name: "", type: 0 };
+}

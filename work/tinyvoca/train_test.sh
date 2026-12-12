@@ -48,21 +48,32 @@ if ! grep -q '"complete": true' $ANNOTATIONS/annotations.json 2>/dev/null; then
         --config brit-config.json --device $DEVICE --resume
 fi
 
-if [ ! -f $RUN/inference.pt ]; then
-    # A run that stopped after saving carries on from last.pt. One that
-    # stopped before saving anything is moved aside, as tiny-voca won't
-    # start in a folder that isn't empty.
+# Train to STEPS (1500 is about two hours on the M1). It saves every 100
+# steps. If it crashes (the M1's GPU has run out of memory before), it
+# starts again from the last save, up to 10 times. A run that crashed
+# before its first save is moved aside, as tiny-voca won't start in a
+# folder that isn't empty.
+STEPS=${STEPS:-1500}
+tries=0
+until [ -f $RUN/done-$STEPS ]; do
     if [ -f $RUN/last.pt ]; then
         START="--resume $RUN/last.pt"
     else
         [ -d $RUN ] && mv $RUN $RUN-stopped-$(date +%H%M%S)
         START="--init-from runs/start.pt --new-data"
     fi
-    $PY brit_run.py train --train $ANNOTATIONS/train.jsonl --validation $ANNOTATIONS/validation.jsonl \
+    if $PY brit_run.py train --train $ANNOTATIONS/train.jsonl --validation $ANNOTATIONS/validation.jsonl \
         --output $RUN --config brit-config.json --device $DEVICE $START \
-        --steps 100000 --gan-start 100000 --teacher-final 0 --max-seconds 3600 \
-        --batch-frames ${BATCH_FRAMES:-4500} --save-every 100
-fi
+        --steps $STEPS --gan-start 100000 --teacher-final 0 --max-seconds 100000 \
+        --batch-frames ${BATCH_FRAMES:-4500} --save-every 100; then
+        touch $RUN/done-$STEPS
+    else
+        tries=$((tries + 1))
+        [ $tries -ge 10 ] && { echo "Training crashed 10 times; stopping."; exit 1; }
+        echo "Training stopped (crash $tries). Starting again from the last save..."
+        sleep 5
+    fi
+done
 
 for voice in karen-savage simon-evers; do
     $PY brit_run.py say $RUN/inference.pt $voice \

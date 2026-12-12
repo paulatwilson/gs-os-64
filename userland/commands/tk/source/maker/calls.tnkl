@@ -1,0 +1,317 @@
+// Calls, for the code maker (tinker/gen.c's call, call_value, method_call,
+// list_call and arrow, written again in Tinker): Tinker's own functions,
+// functions made in C, a function held in a value, the built-in functions
+// on strings, lists, bytes and maps, and arrows made as values.
+//
+// A call's values are worked out left to right and pushed, then loaded
+// into x0 up, so each sees the values before it unchanged.
+
+import { Method, On, findMethod } from "checker/methods";
+import {
+    A64, sp, xzr, newLabel, ldr, str, mov, movImm, blr, bl, fmovFromX, fmovToX
+} from "maker/a64";
+import { kind, counted, isText, solid, borrowed } from "maker/types";
+import {
+    Maker, registers, x16, x17, later, callC, push, pop, moveSp, kindOfNode, named, storable, retain,
+    functionValue, checkDecimal, shapeOf, loadShape, Shape, functionCode, functionBoxes, functionSelf
+} from "maker/state";
+import { fit, valuePlace, boxOf } from "maker/variables";
+import { value, toText, conversion } from "maker/values";
+import { listOf } from "maker/lists";
+
+// x0 = an arrow, as a value. Its code is made after the code it's in.
+export function arrow(g: Maker, a: A64, n: int): Maker, A64 {
+    let label = 0;
+    a, label = newLabel(a);
+    g.slots[n] = label;
+    g.pending = [...g.pending, { arrow: n, fileName: g.fileName, fileNameAt: g.fileNameAt }];
+    g, a = functionValue(g, a, 0, label, g.nodes[n].items.length);
+    let captures = g.nodes[n].captures;
+    if (captures.length == 0) {
+        return g, a;
+    }
+    // One that sees variables around it: a new value holding their boxes.
+    a = movImm(a, 1, captures.length);
+    g, a = callC(g, a, n, "tk_rt_function_new");
+    a = push(a, 0);
+    for (let i = 0; i < captures.length; i++) {
+        g, a = boxOf(g, a, 1, captures[i]);
+        a = retain(a, 1);
+        a = ldr(a, 0, sp, 0);
+        a = str(a, 1, 0, functionBoxes + i * 8);
+    }
+    return g, pop(a, 0);
+}
+
+// s.NAME(...) and list.NAME(...) from the methods table: the value, then
+// each input (0 for one left out), then how many were written. The
+// runtime takes the references.
+function methodCall(g: Maker, a: A64, n: int, m: Method): Maker, A64 {
+    let node = g.nodes[n];
+    let f = node.a;
+    let on = g.nodes[f].a;
+    let most = bytes(m.inputs).length;
+    g, a = value(g, a, on);
+    a = push(a, 0);
+    for (let i = 0; i < most; i++) {
+        if (i < node.items.length) {
+            g, a = value(g, a, node.items[i]);
+            if (m.inputs[i] == "T") {
+                let of = g.types[solid(g.types, g.nodes[on].type)].of;
+                g, a = fit(g, a, 0, kindOfNode(g, node.items[i]), of);
+            }
+        } else {
+            a = movImm(a, 0, 0);
+        }
+        a = push(a, 0);
+    }
+    for (let i = 0; i <= most; i++) {
+        a = ldr(a, i, sp, (most - i) * 16);
+    }
+    a = movImm(a, most + 1, node.items.length);
+    g, a = callC(g, a, n, m.symbol);
+    return g, moveSp(a, sp, sp, (most + 1) * 16);
+}
+
+function listCall(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let f = node.a;
+    let on = g.nodes[f].a;
+    let of = g.types[solid(g.types, g.nodes[on].type)].of;
+    let m, found = findMethod("list", g.nodes[f].text);
+    if (found) {
+        return methodCall(g, a, n, m);
+    }
+    let sh: Shape = { symbol: "", addend: 0 };
+    g, a = value(g, a, on);
+    a = push(a, 0);
+    if (named(g, f, "reduce")) {                // the runtime calls the function for each item
+        g, a = value(g, a, node.items[0]);
+        a = push(a, 0);
+        g, a = value(g, a, node.items[1]);
+        g, a = fit(g, a, 0, kindOfNode(g, node.items[1]), node.type);
+        a = mov(a, 2, 0);
+        g, sh = shapeOf(g, node.type);
+        g, a = loadShape(g, a, 3, sh);
+        a = pop(a, 1);
+        a = pop(a, 0);
+        return callC(g, a, n, "tk_rt_list_reduce");
+    }
+    if (named(g, f, "filter") || named(g, f, "map")) {      // the runtime calls the function for each item
+        g, a = value(g, a, node.items[0]);
+        a = mov(a, 1, 0);
+        g, sh = shapeOf(g, node.type);
+        g, a = loadShape(g, a, 2, sh);
+        a = pop(a, 0);
+        return callC(g, a, n, named(g, f, "map") ? "tk_rt_list_map" : "tk_rt_list_filter");
+    }
+    if (named(g, f, "with")) {
+        g, a = value(g, a, node.items[0]);
+        a = push(a, 0);
+        g, a = value(g, a, node.items[1]);
+        g, a = fit(g, a, 0, kindOfNode(g, node.items[1]), of);
+        a = mov(a, 2, 0);
+        a = pop(a, 1);
+        a = pop(a, 0);
+        return callC(g, a, n, "tk_rt_list_with");
+    }
+    g, a = value(g, a, node.items[0]);
+    a = push(a, 0);
+    g, a = value(g, a, node.items[1]);
+    a = push(a, 0);
+    g, a = listOf(g, a, n, g.nodes[on].type, node.items.slice(2), 0);
+    a = mov(a, 3, 0);
+    a = pop(a, 2);
+    a = pop(a, 1);
+    a = pop(a, 0);
+    return callC(g, a, n, "tk_rt_list_spliced");
+}
+
+// f(...) for any value f holding a function: f, then the values, are
+// worked out and pushed; the function's code is called with f in x9,
+// which keeps its reference until the call is done.
+function callValue(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let t = g.types[solid(g.types, g.nodes[node.a].type)];
+    let count = node.items.length;
+    let results = t.items.length;
+    if (count > registers || results > registers) {
+        return later(g, n, `calls with more than ${registers} values or results aren't made yet`), a;
+    }
+    g, a = value(g, a, node.a);
+    a = push(a, 0);
+    for (let i = 0; i < count; i++) {
+        g, a = value(g, a, node.items[i]);
+        g, a = fit(g, a, 0, kindOfNode(g, node.items[i]), t.fields[i].type);
+        a = push(a, 0);
+    }
+    for (let i = 0; i < count; i++) {
+        a = ldr(a, i, sp, (count - 1 - i) * 16);
+    }
+    a = ldr(a, functionSelf, sp, count * 16);
+    a = ldr(a, x16, functionSelf, functionCode);
+    a = blr(a, x16);
+    for (let r = 0; r < results; r++) {         // kept while f is given up
+        a = push(a, r);
+    }
+    a = ldr(a, 0, sp, (results + count) * 16);
+    g, a = callC(g, a, n, "tk_rt_release");
+    for (let r = results - 1; r >= 0; r--) {
+        a = pop(a, r);
+    }
+    return g, moveSp(a, sp, sp, (count + 1) * 16);
+}
+
+// The functions on a string, bytes or map.
+function onOf(g: Maker, f: int): On {
+    let k = kindOfNode(g, f);
+    if (k == "bytes") {
+        return "bytes";
+    }
+    if (k == "map") {
+        return "map";
+    }
+    return "string";
+}
+
+// A call of anything: x0 up = its results.
+export function call(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let f = node.a;
+    let fn = f != 0 ? g.nodes[f].decl : 0;
+    let fk = kindOfNode(g, f);
+    let ok = false;
+    if (f != 0 && g.nodes[f].kind == "member" && fk == "list") {
+        g, ok = storable(g, n, node.type);
+        if (ok) {
+            g, a = listCall(g, a, n);
+        }
+        return g, a;
+    }
+    if (f != 0 && g.nodes[f].kind == "member" && (isText(fk) || fk == "bytes" || fk == "map")) {
+        g, ok = storable(g, n, node.type);
+        if (ok) {
+            let m, found = findMethod(onOf(g, f), g.nodes[f].text);
+            g, a = methodCall(g, a, n, m);
+        }
+        return g, a;
+    }
+    if (fk == "function" && !(fn != 0 && g.nodes[fn].kind == "function")) {
+        return callValue(g, a, n);
+    }
+    if (fn == 0) {
+        return conversion(g, a, n);
+    }
+    let fnNode = g.nodes[fn];
+    let count = node.items.length;
+    if (!fnNode.external && count > registers) {
+        return later(g, n, `calls with more than ${registers} values aren't made yet`), a;
+    }
+    let moved = n == g.moveCall ? g.moveInputs : 0;
+    if (moved != 0) {
+        g.moveCall = 0;
+    }
+    for (let i = 0; i < count; i++) {
+        let item = node.items[i];
+        let k = kindOfNode(g, item);
+        let input = fnNode.items[i];
+        if (i < 32 && (moved >>> i & 1) != 0) {
+            // v = f(v): v's reference is handed over and v left empty, so
+            // f holds v's value only once and can change it in place.
+            g, a = valuePlace(g, a, x17, g.nodes[item].decl);
+            a = ldr(a, 0, x17, 0);
+            a = str(a, xzr, x17, 0);
+        } else {
+            g, a = value(g, a, item);
+        }
+        if (kind(g.types, g.nodes[input].type) == "printable") {
+            g, a = toText(g, a, k, item);       // handed over as its text
+        }
+        g, a = fit(g, a, 0, k, g.nodes[input].type);
+        a = push(a, 0);
+    }
+    // Into registers: Tinker's own functions take everything in x0 up; C
+    // takes decimals in d0 up and the rest in x0 up, 8 of each, and any
+    // past those on the stack, 8 bytes each in order (AAPCS64), in room
+    // made below the values (`spill`, kept a multiple of 16).
+    let decimals: bool[] = [];
+    for (let i = 0; i < count; i++) {
+        decimals = [...decimals, fnNode.external && kind(g.types, g.nodes[fnNode.items[i]].type) == "float"];
+    }
+    let past = 0;
+    let xCount = 0;
+    let dCount = 0;
+    for (let i = 0; fnNode.external && i < count; i++) {
+        if (decimals[i]) {
+            if (dCount >= registers) {
+                past += 1;
+            }
+            dCount += 1;
+        } else {
+            if (xCount >= registers) {
+                past += 1;
+            }
+            xCount += 1;
+        }
+    }
+    let spill = (past * 8 + 15) & ~15;
+    if (spill != 0) {
+        a = moveSp(a, sp, sp, -spill);
+    }
+    let xs = 0;
+    let ds = 0;
+    let stacked = 0;
+    for (let i = 0; i < count; i++) {
+        let at = spill + (count - 1 - i) * 16;
+        if ((decimals[i] ? ds : xs) >= registers) {
+            a = ldr(a, x16, sp, at);
+            a = str(a, x16, sp, stacked);
+            stacked += 8;
+        } else if (decimals[i]) {
+            a = ldr(a, x16, sp, at);
+            a = fmovFromX(a, ds, x16);
+            ds += 1;
+        } else {
+            a = ldr(a, xs, sp, at);
+            xs += 1;
+        }
+    }
+    if (fnNode.external) {
+        g, a = callC(g, a, n, "tinker_" + fnNode.text);
+        if (spill != 0) {
+            a = moveSp(a, sp, sp, spill);
+        }
+        if (kindOfNode(g, n) == "float") {      // C's decimal comes back in d0: checked
+            g, a = checkDecimal(g, a, n);
+            a = fmovToX(a, 0, 0);
+        }
+    } else {
+        a = bl(a, g.slots[fn]);
+    }
+    // C borrows what it's handed: its strings, functions and other counted
+    // values are given up after the call (C keeps its own reference to any
+    // it holds on to). A Tinker function has taken its own over.
+    let strings = false;
+    for (let i = 0; fnNode.external && i < count; i++) {
+        strings = strings || borrowed(g.types, g.nodes[fnNode.items[i]]);
+    }
+    if (strings) {
+        let results = fnNode.more.length;       // kept while the strings are given up
+        for (let r = 0; r < results; r++) {
+            a = push(a, r);
+        }
+        for (let i = 0; i < count; i++) {
+            if (borrowed(g.types, g.nodes[fnNode.items[i]])) {
+                a = ldr(a, 0, sp, (count - 1 - i + results) * 16);
+                g, a = callC(g, a, n, "tk_rt_release");
+            }
+        }
+        for (let r = results - 1; r >= 0; r--) {
+            a = pop(a, r);
+        }
+    }
+    if (count > 0) {
+        a = moveSp(a, sp, sp, count * 16);
+    }
+    return g, a;
+}

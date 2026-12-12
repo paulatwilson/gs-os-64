@@ -1,0 +1,501 @@
+// The code maker's state, and what every part of it uses (the first part
+// of tinker/gen.c, written again in Tinker): the read-only data, the
+// instructions the linker fills in, calls into C, the stack, stops and
+// variables' places.
+//
+// Two records are handed to each function and handed back: the maker's
+// state, g, and the instructions so far, a (maker/a64), as gen.c keeps
+// them: g, a = value(g, a, n). Both change in place: nothing is copied.
+// Where gen.c says something "isn't made yet", so does this.
+
+import { Type, Checker, Field, newChecker, typeWords } from "checker/types";
+import { Node } from "reader/nodes";
+import { A64, sp, xzr, newA64, here, word, newLabel, movImm, str, stpPre, ldpPost, addImm, subImm,
+         ldr, cbz, cmp, bCond, place, scvtf, fmovToX, fcmp, fsub } from "maker/a64";
+import { MKind, kind, counted, solid, keepable, mayBeNone, fieldAt } from "maker/types";
+
+// Where values go between functions: x0 to x7 (the ARM64 C rule).
+export const registers = 8;
+
+// The scratch registers, free between any two instructions.
+export const x16 = 16;
+export const x17 = 17;
+
+// The linker's fix-ups (link.h).
+export const fixAbs64 = 257;
+export const fixPage = 275;            // adrp: the page of symbol + addend
+export const fixPageOffset = 277;      // add: its place in the page
+export const fixCall = 283;            // bl symbol
+
+// The made object's symbols.
+export const dataSymbol = "tinker.data";
+export const globalsSymbol = "tinker.globals";
+export const codeSymbol = "tinker.code";
+
+// Places inside the runtime's values, in bytes (runtime.h).
+export const whereFile = 0;            // tk_rt_where: the file's name
+export const whereLine = 8;            // and the line
+export const listLen = 16;
+export const listItems = 24;
+export const bytesLen = 16;
+export const bytesItems = 24;
+export const recordFields = 16;
+export const boxValue = 16;
+export const functionCode = 16;
+export const functionBoxes = 40;
+export const functionSelf = 9;         // the register holding a function value as it's called
+
+// Why a program stops (runtime.h, TK_STOP_...).
+export const stopOverflow = 1;
+export const stopDivideByZero = 2;
+export const stopDecimalTooBig = 4;
+export const stopNotANumber = 5;
+export const stopShift = 33;
+export const stopNotAByte = 34;
+
+// Shapes' kinds (runtime.h, TK_SHAPE_...).
+const shapeList = 3;
+const shapeRecord = 4;
+const shapeMap = 9;
+
+// An instruction (`at`, counted in instructions) or a byte of the data
+// the linker fills in: with symbol's address + addend, as `kind` says.
+export type Fix = {
+    at: int;
+    kind: int;
+    symbol: string;
+    addend: int;
+};
+
+// A stop site: a branch to `label` calls tk_rt_stop with this line.
+type Stop = {
+    label: int;
+    file: int;                  // the file's name, in the read-only data
+    line: int;
+    why: int;
+};
+
+export type Loop = {
+    breaks: int;
+    continues: int;
+};
+
+// A function as a value in the read-only data, at `at`: where its code's
+// address goes, filled in once the code is placed.
+type Literal = {
+    label: int;
+    at: int;
+};
+
+// An arrow met while making other code, made after it.
+export type Pending = {
+    arrow: int;
+    fileName: string;
+    fileNameAt: int;
+};
+
+// A message, as tkbuild prints it: FILE, line L, column C: TEXT.
+export type Message = {
+    file: string;
+    line: int;
+    col: int;
+    text: string;
+};
+
+export type Maker = {
+    nodes: Node[];              // the checker's
+    types: Type[];
+    slots: int[];               // each node's: a function's label, a variable's place
+    messages: Message[];
+    fileName: string;
+    fileNameAt: int;            // its C string in the read-only data
+
+    data: bytes;                // the read-only data: strings, file names, shapes
+    globals: int;               // bytes of globals so far
+    fixups: Fix[];
+    dataFixups: Fix[];          // at: a byte in the read-only data (a shape's parts)
+    stops: Stop[];
+    literals: Literal[];
+    pending: Pending[];
+
+    // The function being made
+    frame: int;                 // bytes of variables so far
+    ret: int;
+    failed: int;                // where a try that met an error goes (-1: none yet)
+    frameAt: int[];             // the instructions that make the frame, drop it, and clear it
+    strings: int[];             // the frame places holding strings, given up at ret
+    loops: Loop[];
+    top: bool;                  // at the top of a file: variables are globals
+    fn: int;                    // the function or arrow being made; 0 for loose code
+    self: int;                  // an arrow's frame place holding itself
+    here: int;                  // the value or statement being made, for a stop's line
+    moveCall: int;              // v = f(v): the call whose inputs (by bit) are handed over
+    moveInputs: int;
+
+    // Debugging (-debug, runtime/debug.c): the variables placed in the
+    // function being made, and the program's globals, for their tables;
+    // and where the first fix-up of the address of the function's table
+    // is, filled in once it's made.
+    debug: bool;
+    dvars: int[];
+    dglobals: int[];
+    tableFix: int;
+};
+
+export function newMaker(c: Checker, debug: bool): Maker {
+    let slots: int[] = [];
+    for (let i = 0; i < c.nodes.length; i++) {
+        slots = [...slots, 0];
+    }
+    return {
+        nodes: c.nodes, types: c.types, slots, messages: [], fileName: "", fileNameAt: 0,
+        data: [], globals: 0, fixups: [], dataFixups: [], stops: [], literals: [], pending: [],
+        frame: 0, ret: 0, failed: -1, frameAt: [0, 0, 0], strings: [], loops: [], top: false, fn: 0,
+        self: 0, here: 0, moveCall: 0, moveInputs: 0, debug, dvars: [], dglobals: [], tableFix: 0,
+    };
+}
+
+// ---- Messages ----
+
+// A mistake in the program gen.c finds, at node `at` (0: the file's top).
+export function later(g: Maker, at: int, text: string): Maker {
+    let line = 1;
+    let col = 1;
+    if (at != 0) {
+        line = g.nodes[at].line;
+        col = g.nodes[at].col;
+    }
+    g.messages = [...g.messages, { file: g.fileName, line, col, text }];
+    return g;
+}
+
+// A type in words, as gen.c's 128-byte buffer holds it.
+export function typeName(g: Maker, t: int): string {
+    let c = newChecker(g.nodes, []);
+    c.types = g.types;
+    let b = bytes(typeWords(c, t));
+    if (b.length > 127) {
+        return string(b.slice(0, 127));
+    }
+    return string(b);
+}
+
+// ---- Nodes ----
+
+export function kindOfNode(g: Maker, n: int): MKind {
+    if (n == 0) {
+        return "bad";
+    }
+    return kind(g.types, g.nodes[n].type);
+}
+
+// Is node n's text `word`?
+export function named(g: Maker, n: int, word: string): bool {
+    return g.nodes[n].text == word;
+}
+
+// ---- The read-only data ----
+
+// v's 8 bytes, the lowest first.
+export function le64(v: int): bytes {
+    let out: bytes = [];
+    for (let i = 0; i < 8; i++) {
+        out = [...out, v >>> (i * 8) & 0xFF];
+    }
+    return out;
+}
+
+// b in the data, at a multiple of align (a power of 2): where it went.
+export function addData(g: Maker, b: bytes, align: int): Maker, int {
+    while ((g.data.length & (align - 1)) != 0) {
+        g.data = [...g.data, 0];
+    }
+    let at = g.data.length;
+    g.data = [...g.data, ...b];
+    return g, at;
+}
+
+// A string as runtime.h lays it out, never freed (count -1).
+export function addString(g: Maker, text: string): Maker, int {
+    let b = bytes(text);
+    let at = 0;
+    g, at = addData(g, [...le64(-1), ...le64(0), ...le64(b.length)], 8);   // count, shape (never read), len
+    let ignore = 0;
+    g, ignore = addData(g, [...b, 0], 1);
+    return g, at;
+}
+
+// ---- Shapes ----
+
+// A shape (runtime.h): where it is, as a symbol and an addend; no symbol
+// ("") for an int or a bool, which need none.
+export type Shape = {
+    symbol: string;
+    addend: int;
+};
+
+// A shape of this kind with these parts, in the read-only data.
+function madeShape(g: Maker, shapeKind: int, parts: Shape[]): Maker, Shape {
+    let at = 0;
+    g, at = addData(g, [...le64(shapeKind), ...le64(parts.length)], 8);
+    for (const p of parts) {
+        let part = 0;
+        g, part = addData(g, le64(0), 8);
+        if (p.symbol != "") {
+            g = dataFixup(g, part, p.symbol, p.addend);
+        }
+    }
+    return g, { symbol: dataSymbol, addend: at };
+}
+
+export function shapeOf(g: Maker, t: int): Maker, Shape {
+    let k = kind(g.types, t);
+    if (k == "string" || k == "text" || k == "error") {         // an error is its words
+        return g, { symbol: "tk_rt_shape_string", addend: 0 };
+    }
+    if (k == "float") {
+        return g, { symbol: "tk_rt_shape_float", addend: 0 };
+    }
+    if (k == "function") {
+        return g, { symbol: "tk_rt_shape_function", addend: 0 };
+    }
+    if (k == "boxed") {
+        return g, { symbol: "tk_rt_shape_box", addend: 0 };
+    }
+    if (k == "handle") {                                         // a thing made in C, counted
+        return g, { symbol: "tk_rt_shape_handle", addend: 0 };
+    }
+    if (k == "bytes") {
+        return g, { symbol: "tk_rt_shape_bytes", addend: 0 };
+    }
+    let s = solid(g.types, t);
+    if (k == "map") {
+        // Its keys', its values', then a list of each, for keys() and values().
+        let keys: Shape = { symbol: "", addend: 0 };
+        let values: Shape = { symbol: "", addend: 0 };
+        let keyList: Shape = { symbol: "", addend: 0 };
+        let valueList: Shape = { symbol: "", addend: 0 };
+        g, keys = shapeOf(g, g.types[s].key);
+        g, values = shapeOf(g, g.types[s].of);
+        g, keyList = madeShape(g, shapeList, [keys]);
+        g, valueList = madeShape(g, shapeList, [values]);
+        return madeShape(g, shapeMap, [keys, values, keyList, valueList]);
+    }
+    if (k != "list" && k != "record") {
+        return g, { symbol: "", addend: 0 };
+    }
+    // Its parts' shapes first, so each is laid out before it.
+    let parts: Shape[] = [];
+    if (k == "list") {
+        let one: Shape = { symbol: "", addend: 0 };
+        g, one = shapeOf(g, g.types[s].of);
+        parts = [one];
+        return madeShape(g, shapeList, parts);
+    }
+    for (let i = 0; i < g.types[s].fields.length; i++) {
+        let one: Shape = { symbol: "", addend: 0 };
+        g, one = shapeOf(g, fieldAt(g.types, t, i).type);
+        parts = [...parts, one];
+    }
+    return madeShape(g, shapeRecord, parts);
+}
+
+// reg = the shape's address, or 0 for none.
+export function loadShape(g: Maker, a: A64, reg: int, sh: Shape): Maker, A64 {
+    if (sh.symbol != "") {
+        return address(g, a, reg, sh.symbol, sh.addend);
+    }
+    return g, movImm(a, reg, 0);
+}
+
+// ---- Instructions the linker fills in ----
+
+function fixup(g: Maker, a: A64, fixKind: int, symbol: string, addend: int): Maker {
+    g.fixups = [...g.fixups, { at: here(a), kind: fixKind, symbol, addend }];
+    return g;
+}
+
+// reg = the address of symbol + addend.
+export function address(g: Maker, a: A64, reg: int, symbol: string, addend: int): Maker, A64 {
+    g = fixup(g, a, fixPage, symbol, addend);
+    a = word(a, 0x90000000 | reg);                      // adrp reg, symbol
+    g = fixup(g, a, fixPageOffset, symbol, addend);
+    a = word(a, 0x91000000 | reg << 5 | reg);           // add reg, reg, :lo12:symbol
+    return g, a;
+}
+
+export function linkCall(g: Maker, a: A64, symbol: string): Maker, A64 {
+    g = fixup(g, a, fixCall, symbol, 0);
+    a = word(a, 0x94000000);                            // bl symbol
+    return g, a;
+}
+
+export function dataFixup(g: Maker, at: int, symbol: string, addend: int): Maker {
+    g.dataFixups = [...g.dataFixups, { at, kind: fixAbs64, symbol, addend }];
+    return g;
+}
+
+// reg = the function whose code is at label, taking `inputs` inputs, as
+// a value (runtime.h): one kept in the read-only data, never freed, made
+// once for each function.
+export function functionValue(g: Maker, a: A64, reg: int, label: int, inputs: int): Maker, A64 {
+    let i = 0;
+    while (i < g.literals.length && g.literals[i].label != label) {
+        i += 1;
+    }
+    if (i == g.literals.length) {
+        // count, shape, code, inputs, no boxes
+        let at = 0;
+        g, at = addData(g, [...le64(-1), ...le64(0), ...le64(0), ...le64(inputs), ...le64(0)], 8);
+        g = dataFixup(g, at + 8, "tk_rt_shape_function", 0);
+        g = dataFixup(g, at + functionCode, codeSymbol, 0);     // its addend once the code is placed
+        g.literals = [...g.literals, { label, at }];
+    }
+    return address(g, a, reg, dataSymbol, g.literals[i].at);
+}
+
+// A call into C: first the file and line go into tk_rt_where, so anything
+// in C that stops names the caller's line. x16 and x17 are free here: the
+// values are already in x0 up and d0 up.
+export function callC(g: Maker, a: A64, at: int, symbol: string): Maker, A64 {
+    g, a = address(g, a, x16, dataSymbol, g.fileNameAt);
+    g, a = address(g, a, x17, "tk_rt_where", 0);
+    a = str(a, x16, x17, whereFile);
+    a = movImm(a, x16, at != 0 ? g.nodes[at].line : 0);
+    a = str(a, x16, x17, whereLine);
+    return linkCall(g, a, symbol);
+}
+
+// ---- The stack ----
+
+export function push(a: A64, reg: int): A64 {
+    return stpPre(a, reg, x16, sp, -16);
+}
+
+export function pop(a: A64, reg: int): A64 {
+    return ldpPost(a, reg, x16, sp, 16);
+}
+
+// to = from + by, for any multiple of 16, in at most two instructions.
+export function moveSp(a: A64, to: int, from: int, by: int): A64 {
+    let n = by < 0 ? -by : by;
+    let high = n & ~4095;
+    let low = n & 4095;
+    if (by < 0) {
+        if (high != 0) {
+            a = subImm(a, to, from, high);
+        }
+        return subImm(a, to, high != 0 ? to : from, low);
+    }
+    if (high != 0) {
+        a = addImm(a, to, from, high);
+    }
+    return addImm(a, to, high != 0 ? to : from, low);
+}
+
+// A stop site: a branch to the label goes to a call of tk_rt_stop with
+// this line.
+export function stopLabel(g: Maker, a: A64, at: int, why: int): Maker, A64, int {
+    let label = 0;
+    a, label = newLabel(a);
+    g.stops = [...g.stops, { label, file: g.fileNameAt, line: at != 0 ? g.nodes[at].line : 0, why }];
+    return g, a, label;
+}
+
+// The stops so far: each loads its file and line and calls tk_rt_stop.
+export function makeStops(g: Maker, a: A64): Maker, A64 {
+    for (const s of g.stops) {
+        a = place(a, s.label);
+        g, a = address(g, a, 0, dataSymbol, s.file);
+        a = movImm(a, 1, s.line);
+        a = movImm(a, 2, s.why);
+        g, a = linkCall(g, a, "tk_rt_stop");          // it's given the file and line itself
+    }
+    g.stops = [];
+    return g, a;
+}
+
+// ---- Decimals ----
+
+// reg = reg as a decimal (it holds an int).
+export function toDecimal(a: A64, reg: int): A64 {
+    a = scvtf(a, 0, reg);
+    return fmovToX(a, reg, 0);
+}
+
+// d0 holds a decimal just worked out: stop if it isn't a real number, or
+// went to infinity. Infinity less itself is NaN.
+export function checkDecimal(g: Maker, a: A64, at: int): Maker, A64 {
+    let stop = 0;
+    a = fcmp(a, 0, 0);
+    g, a, stop = stopLabel(g, a, at, stopNotANumber);
+    a = bCond(a, "vs", stop);
+    a = fsub(a, 1, 0, 0);
+    a = fcmp(a, 1, 1);
+    g, a, stop = stopLabel(g, a, at, stopDecimalTooBig);
+    a = bCond(a, "vs", stop);
+    return g, a;
+}
+
+// ---- Counted values ----
+
+// reg holds a counted value: one more reference to it (a literal stays
+// as it is).
+export function retain(a: A64, reg: int): A64 {
+    let done = 0;
+    a, done = newLabel(a);
+    a = cbz(a, reg, done);                  // none
+    a = ldr(a, x16, reg, 0);                // its count
+    a = cmp(a, x16, xzr);
+    a = bCond(a, "lt", done);               // -1: a literal
+    a = addImm(a, x16, x16, 1);
+    a = str(a, x16, reg, 0);
+    return place(a, done);
+}
+
+// Can this slice keep a value of this kind in a variable?
+export function storable(g: Maker, at: int, t: int): Maker, bool {
+    if (keepable(g.types, t, 0) && (!mayBeNone(g.types, t) || counted(kind(g.types, t)))) {
+        return g, true;
+    }
+    g = later(g, at, `variables holding ${typeName(g, t)} aren't made yet (so far: int, float, bool, string, bytes, functions, and lists, records and maps of them)`);
+    return g, false;
+}
+
+// ---- Variables ----
+
+// A frame place of the function's own, given up at ret if it holds a string.
+export function framePlace(g: Maker, holdsString: bool): Maker, int {
+    let slot = g.frame;
+    g.frame += 8;
+    if (holdsString) {
+        g.strings = [...g.strings, slot];
+    }
+    return g, slot;
+}
+
+// A variable's own place holds a counted value: a string, list, record or
+// function, or the box of one an arrow sees (given up at ret).
+function slotCounted(g: Maker, v: int): bool {
+    return g.nodes[v].boxed || counted(kind(g.types, g.nodes[v].type));
+}
+
+export function placeVar(g: Maker, v: int): Maker {
+    if (g.top) {
+        g.nodes[v].global = true;
+        g.slots[v] = g.globals;
+        g.globals += 8;
+        if (g.debug) {
+            g.dglobals = [...g.dglobals, v];
+        }
+        return g;
+    }
+    g.nodes[v].global = false;
+    let slot = 0;
+    g, slot = framePlace(g, slotCounted(g, v));
+    g.slots[v] = slot;
+    if (g.debug) {
+        g.dvars = [...g.dvars, v];
+    }
+    return g;
+}

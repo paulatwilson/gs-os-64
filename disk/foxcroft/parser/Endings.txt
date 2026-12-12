@@ -1,0 +1,17 @@
+# Little Foxcroft: endings to take off a word it doesn't know, then look
+# again (docs/said-spec.md). ending > what goes back on : the classes it
+# must then be. Tried in order: the first that finds a word wins.
+ies > y : noun verb           # berries > berry, tries > try
+ves > f : noun                # leaves > leaf
+ves > fe : noun               # knives > knife
+men > man : noun
+ches > ch : noun verb         # matches > match, catches > catch
+shes > sh : noun verb
+sses > ss : noun verb
+xes > x : noun verb
+s > : noun verb               # logs > log, takes > take
+ing > : verb                  # looking > look
+ing > e : verb                # taking > take
+ed > : verb
+ed > e : verb
+ly > : adverb adjective       # quickly

@@ -95,6 +95,22 @@ if __name__ == "__main__":
         return wave.to(f0.device)
 
     tv_model.pulse_train = pulse_train
+    if step == "train":
+        # On MPS, memory outside PyTorch's own count grew every step until
+        # it ran out (5 GB PyTorch, 15 GB other at step 670). Hand cached
+        # GPU memory back after each step.
+        import torch
+        from tiny_voca import train as tv_train
+        each_step = tv_train.optimize_step
+
+        def optimize_step(*args, **kwargs):
+            metrics = each_step(*args, **kwargs)
+            if torch.backends.mps.is_available():
+                torch.mps.synchronize()
+                torch.mps.empty_cache()
+            return metrics
+
+        tv_train.optimize_step = optimize_step
     sys.argv[0] = STEPS[step]
     module = importlib.import_module(STEPS[step])
     module.main()

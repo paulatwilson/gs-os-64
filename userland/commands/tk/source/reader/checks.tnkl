@@ -1,5 +1,6 @@
-// tk's checks: it must read every file exactly as the C reader does, and
-// check types exactly as the C checker does. tk check LIST reads a list
+// tk's checks: it must read every file exactly as the C reader does,
+// check types exactly as the C checker does, and make the code gen.c
+// makes. tk check LIST reads a list
 // of files, one a line, each
 //   SOURCE|EXPECTED|program        read as a program, tree and mistakes
 //   SOURCE|EXPECTED|library        read as a library (Tinkle file)
@@ -7,12 +8,18 @@
 //                                  checked, with its types: BUILTIN the
 //                                  built-in Tinkle file, LIB the folders
 //                                  imports are looked for in (split by |)
-// where EXPECTED is what the C reader or checker printed for SOURCE
-// (tkparse -tree or tkcheck -types, on the Mac: tools/tests/tk-reader.sh
-// and tk-checker.sh make them). Each line of the answer starts ok or FAIL.
+//   SOURCE|EXPECTED|made|BUILTIN|LIB...
+//                                  checked and made into code
+//   SOURCE|EXPECTED|debug|BUILTIN|LIB...
+//                                  made with -debug, for Tinker Workshop
+// where EXPECTED is what the C reader, checker or code maker printed for
+// SOURCE (tkparse -tree, tkcheck -types or tkbuild -made, on the Mac:
+// tools/tests/tk-reader.sh, tk-checker.sh and tk-maker.sh make them).
+// Each line of the answer starts ok or FAIL.
 
 import { readReport } from "reader/reader";
 import { readSource, checkTinker, checkReport } from "checker/checker";
+import { makeReport } from "maker/maker";
 
 // The file's name as messages give it: its last part, less any .ending.
 export function shortName(path: string): string {
@@ -47,8 +54,10 @@ export function readerChecks(listName: string): string[], int {
             continue;
         }
         let parts = entry.split("|");
-        if (parts.length < 3 || (parts.length > 3 && parts[2] != "types") || (parts[2] == "types" && parts.length < 4)) {
-            out = [...out, `FAIL: ${entry}: expected SOURCE|EXPECTED|program, library, or types|BUILTIN|LIB...`];
+        let checked = parts.length > 2 &&
+                      (parts[2] == "types" || parts[2] == "made" || parts[2] == "debug");
+        if (parts.length < 3 || (parts.length > 3 && !checked) || (checked && parts.length < 4)) {
+            out = [...out, `FAIL: ${entry}: expected SOURCE|EXPECTED|program, library, types, made or debug|BUILTIN|LIB...`];
             failed += 1;
             continue;
         }
@@ -61,7 +70,7 @@ export function readerChecks(listName: string): string[], int {
         }
         let lines: string[] = [];
         let count = 0;
-        if (parts[2] == "types") {
+        if (checked) {
             let program, programOk = readSource(parts[0]);
             let builtin, builtinOk = readSource(parts[3]);
             if (!builtinOk) {
@@ -69,7 +78,12 @@ export function readerChecks(listName: string): string[], int {
                 failed += 1;
                 continue;
             }
-            lines, count = checkReport(checkTinker(program, builtin, parts.slice(4)), true);
+            let result = checkTinker(program, builtin, parts.slice(4));
+            if (parts[2] == "types") {
+                lines, count = checkReport(result, true);
+            } else {
+                lines, count = makeReport(result, parts[2] == "debug");
+            }
         } else {
             lines, count = readReport(shortName(parts[0]), source, parts[2] == "library", true);
         }

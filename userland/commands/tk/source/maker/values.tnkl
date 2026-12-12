@@ -1,0 +1,380 @@
+// Values, for the code maker (tinker/gen.c's value, and its parts for
+// text, conversions, try and reading inside a value, written again in
+// Tinker): a value worked out into x0, or several results into x0 up.
+
+import {
+    A64, sp, xzr, newLabel, place, branch, cbz, cbnz, movImm, mov, mvn, subs, cmpImm, cset, bCond, ldr,
+    fmovFromX, fmovToX, fneg, fcmp, fcvtzs
+} from "maker/a64";
+import { MKind, kind, kindAt, counted, isText, solid, outputCount, outputType, fieldPlace, fieldAt } from "maker/types";
+import {
+    Maker, x16, later, address, dataSymbol, addString, callC, push, pop, moveSp, stopLabel,
+    stopOverflow, storable, kindOfNode, named, functionValue, toDecimal, shapeOf, loadShape, Shape
+} from "maker/state";
+import { fit, loadVar, unwrap, wrap } from "maker/variables";
+import { binary } from "maker/operators";
+import { call, arrow } from "maker/calls";
+import { listOf, recordOf, empty } from "maker/lists";
+
+// x0 holds a value of kind k: x0 = its text, as string() makes it.
+export function toText(g: Maker, a: A64, k: MKind, at: int): Maker, A64 {
+    if (k == "int") {
+        return callC(g, a, at, "tk_rt_string_int");
+    }
+    if (k == "bool") {
+        return callC(g, a, at, "tk_rt_string_bool");
+    }
+    if (k == "float") {
+        a = fmovFromX(a, 0, 0);
+        return callC(g, a, at, "tk_rt_string_float");
+    }
+    if (k == "error") {
+        return callC(g, a, at, "tk_rt_string_error");       // its words, or "none"
+    }
+    if (k == "bytes") {
+        return callC(g, a, at, "tk_rt_text_bytes");         // string(b): bad bytes as U+FFFD
+    }
+    if (!isText(k)) {
+        g = later(g, at, "this conversion isn't made yet");
+    }
+    return g, a;
+}
+
+// `text ${value} text`: each part as its text, joined in order.
+function template(g: Maker, a: A64, n: int): Maker, A64 {
+    let items = g.nodes[n].items;
+    for (let i = 0; i < items.length; i++) {
+        g, a = value(g, a, items[i]);
+        g, a = toText(g, a, kindOfNode(g, items[i]), items[i]);
+        if (i > 0) {
+            a = mov(a, 1, 0);
+            a = pop(a, 0);
+            g, a = callC(g, a, n, "tk_rt_join");
+        }
+        if (i + 1 < items.length) {
+            a = push(a, 0);
+        }
+    }
+    return g, a;
+}
+
+// A conversion: int(...), string(...) and so on.
+export function conversion(g: Maker, a: A64, n: int): Maker, A64 {
+    let item = g.nodes[n].items[0];
+    let from = kindOfNode(g, item);
+    let to = kindOfNode(g, n);
+    let stop = 0;
+    g, a = value(g, a, item);
+    if (to == "string") {
+        return toText(g, a, from, n);
+    }
+    if (to == "float" && from == "int") {
+        return g, toDecimal(a, 0);
+    }
+    if (to == "int" && from == "float") {
+        // The decimals cut off; too big for an int stops, as overflow
+        // does. It fits if -2^63 <= x < 2^63.
+        a = fmovFromX(a, 0, 0);
+        a = movImm(a, x16, 0x43E0000000000000);         // 2^63
+        a = fmovFromX(a, 1, x16);
+        a = fcmp(a, 0, 1);
+        g, a, stop = stopLabel(g, a, n, stopOverflow);
+        a = bCond(a, "ge", stop);
+        a = fneg(a, 1, 1);
+        a = fcmp(a, 0, 1);
+        g, a, stop = stopLabel(g, a, n, stopOverflow);
+        a = bCond(a, "lt", stop);
+        return g, fcvtzs(a, 0, 0);
+    }
+    let first = kindAt(g.types, g.nodes, n, 0);
+    if (isText(from) && (first == "int" || first == "float")) {
+        // int("42"): the number and an error; the runtime takes the text's reference
+        return callC(g, a, n, first == "int" ? "tk_rt_int_text" : "tk_rt_float_text");
+    }
+    if (to == "error" && isText(from)) {
+        return g, a;                            // error("Not found"): an error is its words
+    }
+    if (to == "bytes" && isText(from)) {
+        return callC(g, a, n, "tk_rt_bytes_text");      // bytes("text"): its UTF-8
+    }
+    if (to != from) {
+        g = later(g, n, "this conversion isn't made yet");
+    }
+    return g, a;
+}
+
+// m[k] into x0: its value, or none (0) if k isn't there. An int, float or
+// bool that may be none goes into a box, as everywhere.
+function mapGet(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let of = g.types[solid(g.types, g.nodes[node.a].type)].of;
+    g, a = value(g, a, node.a);
+    a = push(a, 0);
+    g, a = value(g, a, node.b);
+    a = mov(a, 1, 0);
+    a = pop(a, 0);
+    g, a = callC(g, a, n, "tk_rt_map_get");             // the value, and whether it was there
+    if (kind(g.types, node.type) == "boxed" && kind(g.types, of) != "boxed") {
+        let isNone = 0;
+        let done = 0;
+        a, isNone = newLabel(a);
+        a, done = newLabel(a);
+        a = cbz(a, 1, isNone);
+        g, a = wrap(g, a, 0, of);
+        a = branch(a, done);
+        a = place(a, isNone);
+        a = movImm(a, 0, 0);
+        a = place(a, done);
+    }
+    return g, a;
+}
+
+// The runtime's function giving a field of a string, list, bytes or map.
+function fieldHelper(k: MKind, field: string): string {
+    if (isText(k) && field == "length") {
+        return "tk_rt_length";
+    }
+    if (isText(k) && field == "bytes") {
+        return "tk_rt_bytes";
+    }
+    if (k == "list" && field == "length") {
+        return "tk_rt_list_length";
+    }
+    if (k == "bytes" && field == "length") {
+        return "tk_rt_bytes_length";
+    }
+    if (k == "map" && field == "size") {
+        return "tk_rt_map_size";
+    }
+    return "";
+}
+
+// s.length, s.bytes, s[i], list.length, list[i], b.length, b[i], m.size
+// and m[k]: the runtime takes the string's, list's, bytes' or map's
+// reference.
+function part(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let k = kindOfNode(g, node.a);
+    if (node.kind == "index" && k == "map") {
+        return mapGet(g, a, n);
+    }
+    g, a = value(g, a, node.a);
+    if (node.kind == "index") {
+        a = push(a, 0);
+        g, a = value(g, a, node.b);
+        a = mov(a, 1, 0);
+        a = pop(a, 0);
+        let helper = "tk_rt_char_at";
+        if (k == "list") {
+            helper = "tk_rt_list_get";
+        } else if (k == "bytes") {
+            helper = "tk_rt_bytes_get";
+        }
+        return callC(g, a, n, helper);
+    }
+    let helper = fieldHelper(k, node.text);
+    if (helper != "") {
+        return callC(g, a, n, helper);
+    }
+    return later(g, n, "this isn't made yet"), a;
+}
+
+// try f(...): f's last result is an error. With none, the value is f's
+// other results. With one, the function hands it back as its own last
+// result, with its other results empty; in loose code the program stops
+// with it, naming its line.
+function tryValue(g: Maker, a: A64, n: int): Maker, A64 {
+    let callNode = g.nodes[n].a;
+    let t = g.types[solid(g.types, g.nodes[callNode].type)];
+    let count = t.kind == "results" ? t.items.length : 1;
+    g, a = value(g, a, callNode);
+    let ok = 0;
+    a, ok = newLabel(a);
+    a = cbz(a, count - 1, ok);
+    if (g.fn == 0) {
+        a = mov(a, 0, count - 1);
+        g, a = callC(g, a, n, "tk_rt_stop_error");
+    } else {
+        for (let r = 0; r < count; r++) {
+            a = push(a, r);
+        }
+        for (let r = 0; r + 1 < count; r++) {           // the other results are given up
+            if (counted(kindAt(g.types, g.nodes, callNode, r))) {
+                a = ldr(a, 0, sp, (count - 1 - r) * 16);
+                g, a = callC(g, a, n, "tk_rt_release");
+            }
+        }
+        a = ldr(a, 0, sp, 0);
+        a = moveSp(a, sp, sp, count * 16);
+        if (g.failed < 0) {
+            let label = 0;
+            a, label = newLabel(a);
+            g.failed = label;
+        }
+        a = branch(a, g.failed);                        // the error in x0
+    }
+    return g, place(a, ok);
+}
+
+// Where every try in the function goes with an error (in x0): it's handed
+// back as the function's last result, the others empty. Made once a
+// function, after its body.
+export function failed(g: Maker, a: A64): Maker, A64 {
+    a = place(a, g.failed);
+    a = push(a, 0);                                     // the error, under the empty results
+    let fnType = g.nodes[g.fn].type;
+    let outs = outputCount(g.types, fnType);
+    for (let i = 0; i + 1 < outs; i++) {
+        g, a = empty(g, a, g.fn, outputType(g.types, fnType, i));
+        a = push(a, 0);
+    }
+    for (let i = outs - 2; i >= 0; i--) {
+        a = pop(a, i);
+    }
+    a = pop(a, outs - 1);                               // the error, last
+    return g, branch(a, g.ret);
+}
+
+// rec.name and rec?.name.
+function member(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let recType = g.nodes[node.a].type;
+    let ok = false;
+    g, ok = storable(g, node.a, recType);
+    if (ok) {
+        g, ok = storable(g, n, node.type);
+    }
+    if (!ok) {
+        return later(g, n, "this isn't made yet"), a;
+    }
+    let isNone = 0;
+    a, isNone = newLabel(a);
+    g, a = value(g, a, node.a);
+    if (node.op == "?.") {
+        a = cbz(a, 0, isNone);                            // a?.name: none when a is
+    }
+    let at = fieldPlace(g.types, recType, node.text);
+    a = movImm(a, 1, at);
+    g, a = callC(g, a, n, "tk_rt_record_get");
+    g, a = fit(g, a, 0, kind(g.types, fieldAt(g.types, recType, at).type), node.type);
+    return g, place(a, isNone);
+}
+
+// -x, !x and ~x.
+function unary(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let inner = node.a;
+    if (node.op == "-" && inner != 0 && g.nodes[inner].kind == "int") {
+        let v = g.nodes[inner].value;
+        return g, movImm(a, 0, v == -9223372036854775807 - 1 ? v : -v);     // -9223372036854775808 too
+    }
+    let k = kindOfNode(g, inner);
+    if (node.op == "-" && k == "int") {
+        g, a = value(g, a, inner);
+        a = subs(a, 0, xzr, 0);
+        let stop = 0;
+        g, a, stop = stopLabel(g, a, n, stopOverflow);
+        return g, bCond(a, "vs", stop);
+    }
+    if (node.op == "!") {
+        g, a = value(g, a, inner);
+        a = cmpImm(a, 0, 0);
+        return g, cset(a, 0, "eq");
+    }
+    if (node.op == "~") {
+        g, a = value(g, a, inner);
+        return g, mvn(a, 0, 0);
+    }
+    if (node.op == "-" && k == "float") {
+        g, a = value(g, a, inner);
+        a = fmovFromX(a, 0, 0);
+        a = fneg(a, 0, 0);
+        return g, fmovToX(a, 0, 0);
+    }
+    return later(g, n, "this isn't made yet"), a;
+}
+
+// A value into x0 (several results into x0 up).
+export function value(g: Maker, a: A64, n: int): Maker, A64 {
+    if (n == 0) {
+        return g, a;
+    }
+    g.here = n;
+    let node = g.nodes[n];
+    let ok = false;
+    switch (node.kind) {
+        case "int", "float": {
+            // a float's bits, kept by the checker
+            return g, movImm(a, 0, node.value);
+        }
+        case "true": { return g, movImm(a, 0, 1); }
+        case "false", "none": { return g, movImm(a, 0, 0); }
+        case "string": {
+            let at = 0;
+            g, at = addString(g, node.text);
+            return address(g, a, 0, dataSymbol, at);
+        }
+        case "name": {
+            let decl = node.decl;
+            if (decl != 0 && g.nodes[decl].kind == "function") {
+                return functionValue(g, a, 0, g.slots[decl], g.nodes[decl].items.length);
+            }
+            if (decl != 0 && g.nodes[decl].kind == "var") {
+                g, ok = storable(g, n, node.type);
+                if (ok) {
+                    g, a = loadVar(g, a, 0, decl);
+                    if (kind(g.types, g.nodes[decl].type) == "boxed" && kind(g.types, node.type) != "boxed") {
+                        g, a = unwrap(g, a, n);         // checked: it isn't none here
+                    }
+                }
+            }
+            return g, a;
+        }
+        case "arrow": { return arrow(g, a, n); }
+        case "choose": {
+            let other = 0;
+            let end = 0;
+            a, other = newLabel(a);
+            a, end = newLabel(a);
+            g, a = value(g, a, node.a);
+            a = cbz(a, 0, other);
+            g, a = value(g, a, node.b);
+            g, a = fit(g, a, 0, kindOfNode(g, node.b), node.type);
+            a = branch(a, end);
+            a = place(a, other);
+            g, a = value(g, a, node.c);
+            g, a = fit(g, a, 0, kindOfNode(g, node.c), node.type);
+            return g, place(a, end);
+        }
+        case "unary": { return unary(g, a, n); }
+        case "binary": { return binary(g, a, n); }
+        case "call": { return call(g, a, n); }
+        case "template": { return template(g, a, n); }
+        case "index", "member": {
+            let k = kindOfNode(g, node.a);
+            if (isText(k) || k == "list" || k == "bytes" || k == "map") {
+                return part(g, a, n);
+            }
+            if (node.kind == "member" && k == "record") {
+                return member(g, a, n);
+            }
+            return later(g, n, "this isn't made yet"), a;
+        }
+        case "list": {
+            g, ok = storable(g, n, node.type);
+            if (ok) {
+                g, a = listOf(g, a, n, node.type, node.items, 0);
+            }
+            return g, a;
+        }
+        case "record": {
+            g, ok = storable(g, n, node.type);
+            if (ok) {
+                g, a = recordOf(g, a, n, node.type);
+            }
+            return g, a;
+        }
+        case "try": { return tryValue(g, a, n); }
+    }
+    return later(g, n, "this isn't made yet"), a;
+}

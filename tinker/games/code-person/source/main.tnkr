@@ -13,14 +13,14 @@
 import { newWindowAt, onPaint, onGpuPaint, onFrame, onKeyDown, redraw, redrawLayer, run,
          newFieldAt, newButtonAt, setShown, setText, getText, onClick } from "Toolbox";
 import { Canvas, text } from "Ink";
-import { floor } from "Maths";
+import { floor, random } from "Maths";
 import { playMusic, stopSong, songBeat } from "MusicShop";
 import { theme } from "music/theme";
 import { width, height } from "screen/screen";
 import { Film, newFilm, drawFilm, colourfulAt, filmBeats } from "film/film";
 import { Title, TitleLook, newTitle, titleStart, titleStep, titleHop, titleHopped, drawTitle } from "title/title";
 import { Game, Play, newGame, gameStart, gameStep, speak, drawGame, isTired, checkEnergy, goRest, goWander,
-         checkActions, checkQuiet, keepQuiet } from "game/game";
+         checkActions, checkQuiet, checkWants, keepQuiet } from "game/game";
 import { reply, rested, tired, moodName, drawSongPanel, checkReplies, actRest, actWander, asksFeeling } from "talk/talk";
 import { Thought, thinkNone, thinkAsk, thinkPoll, thinkCancel, drainPoll, thoughtNote, brainModel, brainTokenizer,
          brainWait } from "talk/think";
@@ -28,7 +28,7 @@ import { Thought, thinkNone, thinkAsk, thinkPoll, thinkCancel, drainPoll, though
 // The replies checked, in text, before any window: a line each.
 if (args().includes("check")) {
     let failed = false;
-    for (let line of [...checkReplies(), ...checkEnergy(), ...checkActions(), ...checkQuiet()]) {
+    for (let line of [...checkReplies(), ...checkEnergy(), ...checkActions(), ...checkQuiet(), ...checkWants()]) {
         print(line);
         failed = failed || line.startsWith("FAIL");
     }
@@ -215,6 +215,11 @@ function dropThought() {
     }
 }
 
+// His last line for each choice when asked what he wants, so he doesn't
+// say it twice running.
+let lastRest = "";
+let lastWalk = "";
+
 // What the player typed, sent: his reply in his bubble, or a song's
 // panel.
 function send() {
@@ -224,7 +229,7 @@ function send() {
     }
     setText(talkField, "");
     dropThought();
-    let r = reply(words, moodNow());
+    let r = reply(words, moodNow(), [lastRest, lastWalk], random());
     if (brainOn && asksFeeling(words)) {
         // Asked of the model; the written reply kept to stand in.
         songTitle = "";
@@ -245,8 +250,10 @@ function send() {
         songTitle = "";
         if (r.action == actRest) {
             play = goRest(play);
+            lastRest = r.words;
         } else if (r.action == actWander) {
             play = goWander(play);
+            lastWalk = r.words;
         }
         play = speak(play, r.words);
         // r.event (HURT, from talk/talk) is for the game to weigh: he has

@@ -1,0 +1,253 @@
+// Operators, for the code maker (tinker/gen.c's operate, decimal_operate,
+// string_operate and binary, written again in Tinker): x0 = x0 op x1, for
+// whole numbers and bools (stopping on overflow), decimals (checked) and
+// strings, and a op b worked out from a value's two sides.
+
+import { Tok, tokName, plainOp } from "reader/tokens";
+import {
+    A64, xzr, newLabel, place, branch, cbz, cbnz, bCond, Cond, cmp, cmpImm, cset, adds, subs, smulh, mul,
+    movImm, asr, sdiv, msub, and, orr, eor, lsl, lsr, mov, fmovFromX, fmovToX, fcmp, fadd, fsub, fmul, fdiv
+} from "maker/a64";
+import { MKind, kind, counted, isText, isNumber, boxedOf } from "maker/types";
+import {
+    Maker, later, stopLabel, callC, push, pop, toDecimal, checkDecimal, kindOfNode,
+    stopOverflow, stopDivideByZero, stopShift
+} from "maker/state";
+import { fit, unwrap } from "maker/variables";
+import { value } from "maker/values";
+
+// The condition a comparison sets, for whole numbers and strings; "al"
+// for an operator that isn't one.
+function compareCond(op: Tok): Cond {
+    switch (op) {
+        case "==": { return "eq"; }
+        case "!=": { return "ne"; }
+        case "<": { return "lt"; }
+        case "<=": { return "le"; }
+        case ">": { return "gt"; }
+        case ">=": { return "ge"; }
+    }
+    return "al";
+}
+
+// x0 = x0 op x1, for whole numbers and bools, stopping on overflow.
+export function operate(g: Maker, a: A64, op: Tok, at: int): Maker, A64 {
+    let cond = compareCond(op);
+    if (cond != "al") {
+        a = cmp(a, 0, 1);
+        return g, cset(a, 0, cond);
+    }
+    let stop = 0;
+    let plain = plainOp(op);
+    switch (plain) {
+        case "+": {
+            a = adds(a, 0, 0, 1);
+            g, a, stop = stopLabel(g, a, at, stopOverflow);
+            a = bCond(a, "vs", stop);
+        }
+        case "-": {
+            a = subs(a, 0, 0, 1);
+            g, a, stop = stopLabel(g, a, at, stopOverflow);
+            a = bCond(a, "vs", stop);
+        }
+        case "*": {
+            // The full answer is 128 bits: it fits if the top half is just
+            // the bottom half's sign, repeated.
+            a = smulh(a, 2, 0, 1);
+            a = mul(a, 0, 0, 1);
+            a = movImm(a, 3, 63);
+            a = asr(a, 3, 0, 3);
+            a = cmp(a, 2, 3);
+            g, a, stop = stopLabel(g, a, at, stopOverflow);
+            a = bCond(a, "ne", stop);
+        }
+        case "%": {
+            g, a, stop = stopLabel(g, a, at, stopDivideByZero);
+            a = cbz(a, 1, stop);
+            a = sdiv(a, 2, 0, 1);
+            a = msub(a, 0, 2, 1, 0);
+        }
+        // Bits never overflow: what goes past the top is dropped.
+        case "&": { a = and(a, 0, 0, 1); }
+        case "|": { a = orr(a, 0, 0, 1); }
+        case "^": { a = eor(a, 0, 0, 1); }
+        case "<<", ">>", ">>>": {
+            // 0 to 63 places. A number written out was checked by the
+            // checker; any other is checked here (below 0 is a big number,
+            // unsigned).
+            let b = g.nodes[at].b;
+            if (b == 0 || g.nodes[b].kind != "int") {
+                a = cmpImm(a, 1, 63);
+                g, a, stop = stopLabel(g, a, at, stopShift);
+                a = bCond(a, "hi", stop);
+            }
+            if (plain == "<<") {
+                a = lsl(a, 0, 0, 1);
+            } else if (plain == ">>") {
+                a = asr(a, 0, 0, 1);
+            } else {
+                a = lsr(a, 0, 0, 1);
+            }
+        }
+        default: {
+            g = later(g, at, `${tokName(plain)} isn't made yet`);
+        }
+    }
+    return g, a;
+}
+
+// The condition a comparison of decimals sets: < and <= are false when
+// either is NaN.
+function decimalCond(op: Tok): Cond {
+    switch (op) {
+        case "<": { return "mi"; }
+        case "<=": { return "ls"; }
+    }
+    return compareCond(op);
+}
+
+// x0 = x0 op x1, for decimals: compared, or worked out and checked.
+// Dividing by zero (or -0.0) stops, as for whole numbers.
+export function decimalOperate(g: Maker, a: A64, op: Tok, at: int): Maker, A64 {
+    a = fmovFromX(a, 0, 0);
+    a = fmovFromX(a, 1, 1);
+    let cond = decimalCond(op);
+    if (cond != "al") {
+        a = fcmp(a, 0, 1);
+        return g, cset(a, 0, cond);
+    }
+    switch (op) {
+        case "+", "+=": { a = fadd(a, 0, 0, 1); }
+        case "-", "-=": { a = fsub(a, 0, 0, 1); }
+        case "*", "*=": { a = fmul(a, 0, 0, 1); }
+        case "/", "/=", "%", "%=": {
+            a = fmovFromX(a, 2, xzr);
+            a = fcmp(a, 1, 2);
+            let stop = 0;
+            g, a, stop = stopLabel(g, a, at, stopDivideByZero);
+            a = bCond(a, "eq", stop);
+            if (op == "/" || op == "/=") {
+                a = fdiv(a, 0, 0, 1);
+            } else {
+                g, a = callC(g, a, at, "fmod");     // exact, with the left side's sign, as % on ints
+            }
+        }
+        default: {
+            return later(g, at, `${tokName(op)} isn't made yet`), a;
+        }
+    }
+    g, a = checkDecimal(g, a, at);
+    return g, fmovToX(a, 0, 0);
+}
+
+// x0 = x0 op x1, for strings: joined, or compared. The runtime takes both
+// strings' references.
+export function stringOperate(g: Maker, a: A64, op: Tok, at: int): Maker, A64 {
+    if (op == "+" || op == "+=") {
+        return callC(g, a, at, "tk_rt_join");
+    }
+    let cond = compareCond(op);
+    if (cond != "al") {
+        g, a = callC(g, a, at, "tk_rt_compare");
+        a = cmp(a, 0, xzr);
+        return g, cset(a, 0, cond);
+    }
+    return later(g, at, `${tokName(op)} on strings isn't made yet`), a;
+}
+
+// a op b: x0 = the answer.
+export function binary(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let op = node.op;
+    if (op == "??") {                           // a ?? b: b only when a is none (0)
+        let other = 0;
+        let end = 0;
+        a, other = newLabel(a);
+        a, end = newLabel(a);
+        g, a = value(g, a, node.a);
+        a = cbz(a, 0, other);
+        if (kindOfNode(g, node.a) == "boxed" && kind(g.types, node.type) != "boxed") {
+            g, a = unwrap(g, a, n);
+            g, a = fit(g, a, 0, kind(g.types, boxedOf(g.types, g.nodes[node.a].type)), node.type);
+        }
+        a = branch(a, end);
+        a = place(a, other);
+        g, a = value(g, a, node.b);
+        g, a = fit(g, a, 0, kindOfNode(g, node.b), node.type);
+        return g, place(a, end);
+    }
+    if (op == "&&" || op == "||") {
+        let end = 0;
+        a, end = newLabel(a);
+        g, a = value(g, a, node.a);
+        if (op == "&&") {
+            a = cbz(a, 0, end);
+        } else {
+            a = cbnz(a, 0, end);
+        }
+        g, a = value(g, a, node.b);
+        return g, place(a, end);
+    }
+    let ka = kindOfNode(g, node.a);
+    let kb = kindOfNode(g, node.b);
+    if ((ka == "none" || kb == "none") && (op == "==" || op == "!=")) {
+        // x == none: is it 0? The other side's reference is given up.
+        let other = ka == "none" ? node.b : node.a;
+        g, a = value(g, a, other);
+        a = mov(a, 1, 0);
+        a = cmp(a, 1, xzr);
+        let cond: Cond = "eq";
+        if (op == "!=") {
+            cond = "ne";
+        }
+        a = cset(a, 0, cond);
+        if (counted(kindOfNode(g, other))) {
+            a = push(a, 0);
+            a = mov(a, 0, 1);
+            g, a = callC(g, a, n, "tk_rt_release");
+            a = pop(a, 0);
+        }
+        return g, a;
+    }
+    let whole = (ka == "int" || ka == "bool") && (kb == "int" || kb == "bool") && op != "/";
+    let decimal = isNumber(ka) && isNumber(kb) && !whole;       // a float on either side, or /
+    let text = isText(ka) && isText(kb);
+    let lists = ((ka == "list" && kb == "list") || (ka == "record" && kb == "record") ||
+                 (ka == "bytes" && kb == "bytes") || (ka == "map" && kb == "map") ||
+                 (ka == "handle" && kb == "handle")) &&         // the same window: the same one
+                (op == "==" || op == "!=");
+    if (lists) {                                // item by item; the runtime takes both
+        g, a = value(g, a, node.a);
+        a = push(a, 0);
+        g, a = value(g, a, node.b);
+        a = mov(a, 1, 0);
+        a = pop(a, 0);
+        g, a = callC(g, a, n, "tk_rt_equal");
+        if (op == "!=") {
+            a = cmpImm(a, 0, 0);
+            a = cset(a, 0, "eq");
+        }
+        return g, a;
+    }
+    if (!whole && !decimal && !text) {
+        return later(g, n, `${tokName(op)} on these isn't made yet`), a;
+    }
+    g, a = value(g, a, node.a);
+    if (decimal && ka == "int") {
+        a = toDecimal(a, 0);
+    }
+    a = push(a, 0);
+    g, a = value(g, a, node.b);
+    if (decimal && kb == "int") {
+        a = toDecimal(a, 0);
+    }
+    a = mov(a, 1, 0);
+    a = pop(a, 0);
+    if (decimal) {
+        return decimalOperate(g, a, op, n);
+    }
+    if (text) {
+        return stringOperate(g, a, op, n);
+    }
+    return operate(g, a, op, n);
+}

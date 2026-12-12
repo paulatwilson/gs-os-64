@@ -1,0 +1,62 @@
+# Little Foxcroft: the words it knows (docs/said-spec.md).
+# CLASSES: word, word, ...   one group, named by its first word: synonyms.
+# | starts another group on the same line. Room files add their things'
+# nouns as they're read (thing = pond, millpond, water); the nouns here
+# are the ones the puzzles name, and the everywhere ones.
+
+# ---- verbs: the first of each is the name the game and its specs use
+verb: look, l, examine, x, inspect, check, view, study, observe, search, see, peer, find
+verb: lift, raise, tip, tilt, move, shift
+verb: take, get, grab, pick, collect, steal, fetch, pocket, gather
+verb: put, place, lay, set, stack, drop, insert
+verb: open, unlock | close, shut, lock
+verb: read | listen, hear | smell, sniff | touch, feel, stroke, pat, rub
+verb: talk, speak, chat, ask, greet, hello, hi, call, shout
+verb: give, offer, pay, hand, feed | buy, purchase
+verb: eat, taste, bite, nibble | drink, sip
+verb: climb, scale | push, pull, shove, kick, shake | knock, rap, ring
+verb: sit, rest | stand | swim, wade, paddle, dive
+verb: enter, go, walk, visit, goto
+verb: catch, fish, net, tickle | wind | cut, snip, trim, break | turn, rotate, spin
+verb: ride | post, send | use, try | kiss, hug | wait, z | sleep, nap
+verb: tell, confess, say, admit
+verb: light, strike, kindle, ignite, burn
+verb: inventory, i, inv, items, pockets | score, points | help, hint, hints
+verb: sound, music | save, restore, load | quit, exit, bye | restart
+verb: gpu                                     # a tester's word: which painter is drawing
+
+# ---- little words
+prep: at | to, towards | in, into, inside | on, onto, upon | under, beneath, underneath
+prep: behind | between, among, amongst | with, using | from | over | through | for | about | near, beside, by | across
+prep adverb: up | down | out | off | back | away | round, around
+article: the | a, an | some | my | this, that, these, those | any | his | its
+pronoun: it, them | him, her
+adverb: carefully, gently | quickly, fast | slowly | quietly, softly | loudly | again
+conj: and
+ignore: please, now, just, of, kindly, then
+number: number                                # stands for any number typed (GOTO 3)
+
+# ---- words that describe
+adjective: big, large, huge | small, little, tiny | old, ancient | new | tall | short | long | round
+adjective: red | green | blue | yellow | white | black | brown | grey, gray | silver | gold, golden | pale | dark
+adjective: wooden | iron | cold | warm, hot | wet | dry | shiny, glinting, sparkly | broken | cracked
+adjective: mossy | sooty | heavy | thorny | furious, angry, cross | front | back | whole | first | true
+
+# ---- nouns everywhere: her, and everything
+noun: me, myself, self, evelyn, highblossom, yourself
+noun: all, everything
+noun: truth, true thing, secret, fact               # what the briars want
+
+# ---- nouns the puzzles name (the rooms add their own synonyms)
+noun: flowerpot, pot, flower pot, geraniums, geranium, terracotta
+noun: hatch | biscuit, ginger biscuit, gingernut, gingernuts
+noun: oak, old oak, tree | reeds, reed, bulrushes, bulrush, rushes, reedbed
+noun: watch, pocket watch, pocketwatch, silver watch
+noun: stone, toll-stone, toll stone, standing stone
+noun: briars, briar, brambles, bramble, thorns, hedge, briar-toll
+noun: logs, log, log pile, woodpile, firewood, beech logs, kindling
+noun: matches, match, matchbox, box of matches
+noun: fire, hearth, fireplace, inglenook, grate, flames
+noun: armchair, chair | cushions, cushion
+noun: hob, chimney-hob, chimney hob, creature, little man
+noun: chimney | door, front door | ear

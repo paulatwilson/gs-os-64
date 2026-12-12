@@ -1,0 +1,28 @@
+# Little Foxcroft: how words make a sentence (docs/said-spec.md).
+# rule = items. An item is a word class (verb noun adjective prep adverb
+# pronoun article number conj) or another rule. [item]: it may be left
+# out. {class}: any number of them. ^: the head, the word the others hang
+# off (else the first). :verb :direct :indirect: what it is in the sentence.
+# The first rule that parses the whole line wins, so order matters.
+
+sentence = command
+
+command  = verb^:verb
+command  = verb^:verb adverb
+command  = verb^:verb prep
+command  = verb^:verb thing:direct
+command  = verb^:verb adverb thing:direct              # quietly: carefully open the door
+command  = verb^:verb thing:direct adverb              # pick the logs up; open it carefully
+command  = verb^:verb thing:direct prep
+command  = verb^:verb prep thing:direct                # look under the pot; talk to the hob; pick up the logs
+command  = verb^:verb adverb prep thing:direct         # sit down in the armchair
+command  = verb^:verb thing:direct place:indirect      # put the logs in the grate; light the fire with a match
+command  = verb^:verb prep thing:direct place:indirect # look under the pot with the lamp
+command  = verb^:verb thing:direct adverb place:indirect   # pick the watch up from the reeds
+command  = verb^:verb thing:indirect thing:direct      # give the hob the biscuit
+command  = adverb verb^:verb thing:direct              # carefully lift the pot
+
+thing    = [article] {adjective} noun^
+thing    = pronoun^
+thing    = number^
+place    = prep thing^

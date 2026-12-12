@@ -15,6 +15,7 @@ import { now, dateOf } from "Clock";
 import { Him, Pose, Point, newHim, idlePose, walkPose, walkSpeed, drawHim, mouthOf } from "him/him";
 import { Room, newRoom, drawBackdrop, drawRoom, designWidth, designHeight } from "room/room";
 import { width, height } from "screen/screen";
+import { reply, rested, tired, actRest, actWander, restLines, walkLines } from "talk/talk";
 
 const night = 0xFF080D1C;
 const cyan = 0xFF4DF3FF;
@@ -440,6 +441,54 @@ export function checkActions(): string[] {
     }
     ok = goal != 0 && goal != from && kept && !w.walking && w.x == spots[goal].x;
     out = [...out, `${ok ? "PASS" : "FAIL"}  Wander: from spot ${from} to spot ${goal}, walked all the way in ${floor(at * 10 + 0.5) / 10} s`];
+    return out;
+}
+
+// A check, for open "Little Code Person" check: asked what he wants,
+// full of energy and then low on it, again and again, as the game asks
+// (his mood from his energy, a random roll, his last line avoided). He
+// varies his words, and does what he said: a line each, PASS or FAIL.
+export function checkWants(): string[] {
+    let out: string[] = [];
+    for (let energy of [energyFull, 20.0]) {
+        let lastRest = "";
+        let lastWalk = "";
+        let seen: string[] = [];
+        let repeats = 0;
+        let wrong = 0;
+        let asks = 12;
+        for (let n = 0; n < asks; n++) {
+            let p = gameStart(0);
+            p.energy = energy;
+            let mood = isTired(p) ? tired : rested;
+            let r = reply("What do you want to do?", mood, [lastRest, lastWalk], random());
+            let last = r.action == actRest ? lastRest : lastWalk;
+            repeats += r.words == last ? 1 : 0;
+            if (r.action == actRest) {
+                p = goRest(p);
+                lastRest = r.words;
+            } else if (r.action == actWander) {
+                p = goWander(p);
+                lastWalk = r.words;
+            }
+            // What he said, and what he then does, agree: rest is bed,
+            // a walk is somewhere else.
+            let saidRest = restLines.includes(r.words);
+            let saidWalk = walkLines.includes(r.words);
+            let doesRest = p.resting && p.target == 0;
+            let doesWalk = !p.resting && p.walking && p.target != 0;
+            let ok = (mood == tired ? saidRest && doesRest : saidWalk && doesWalk);
+            wrong += ok ? 0 : 1;
+            if (!seen.includes(r.words)) {
+                seen = [...seen, r.words];
+            }
+        }
+        let ok = wrong == 0 && repeats == 0 && seen.length >= 2;
+        out = [...out, `${ok ? "PASS" : "FAIL"}  Wants: energy ${energy}, ${isTired({ ...gameStart(0), energy: energy }) ? "tired" : "rested"}, asked ${asks} times -> ${seen.length} different lines, ${repeats} repeats, ${wrong} not done as said`];
+        for (let l of seen) {
+            out = [...out, `        "${l}"`];
+        }
+    }
     return out;
 }
 

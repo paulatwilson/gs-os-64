@@ -6,13 +6,15 @@
 # what gen.c and a64.c make.
 #   tools/tests/tk-test.sh
 # Runs tools/tests/tk-reader.sh, tk-checker.sh and tk-maker.sh first (the
-# same files, on the Mac), then puts every file and what tkparse and
-# tkcheck said about it in tk-check, with the list, and starts GS/OS.
-# Then in GS/Term:
+# same files, on the Mac), then puts every file and what tkparse, tkcheck
+# and tkbuild -made said about it in tk-check, with the list, and starts
+# GS/OS. Then in GS/Term:
 #   tk check tk-check/list     an "ok" line for each file, and at the end
 #                              "0 of N files didn't match"
 #   tk a64 tk-check/a64_list   "ok: a64: 3099 instructions match a64_list's"
 #                              and "ok: a64: 13 of 13 mistakes caught"
+#   tk check tk-check/self     tk makes its own code (tk-check/tk), and it
+#                              matches tkbuild's: "0 of 1 files didn't match"
 #   tk -deep 63                "63 levels: 0 errors" (the deepest allowed
 #                              fits the stack)
 #   tk -deep 100000            "100000 levels: 2 errors" and "this is nested
@@ -59,6 +61,30 @@ CHECK_ALSO=$(
         echo "$CHECKED/$d-$base|tk-check/$d/$base expected|TXT"
     done
 )
+# What gen.c makes of each, for tk's maker, beside what tkcheck said.
+for f in tinker/tests/check/*.tnkr tinker/tests/run/*.tnkr; do
+    d=c; case "$f" in (*/run/*) d=r;; esac
+    base=$(basename "$f" .tnkr)
+    for debug in "" -debug; do
+        build/tools/tkbuild $debug -made -builtin "$PWD/tinker/lib/Tinker.tnkl" -lib "$PWD/tinker/tests/check/libs" \
+            -lib "$PWD/tinker/lib" "$PWD/$f" > "$CHECKED/$d-$base made$debug" || true
+        CHECK_ALSO="$CHECK_ALSO
+$CHECKED/$d-$base made$debug|tk-check/$d/$base made$debug|TXT"
+    done
+done
+# tk itself, with its endings, and the code gen.c makes of it.
+SELF=userland/commands/tk/source
+build/tools/tkbuild -made -builtin "$PWD/tinker/lib/Tinker.tnkl" -lib "$PWD/$SELF" -lib "$PWD/tinker/lib" \
+    "$PWD/$SELF/main.tnkr" > "$CHECKED/tk made"
+for f in $(cd "$SELF" && find . -name '*.tnk?' | sed 's|^\./||'); do
+    type=TNKR; case "$f" in (*.tnkl) type=TNKL;; esac
+    CHECK_ALSO="$CHECK_ALSO
+$SELF/$f|tk-check/tk/$f|$type"
+done
+echo "tk-check/tk/main.tnkr|tk-check/tk made|made|tk-check/Tinker.tnkl|tk-check/tk|tk-check/lib" > "$CHECKED/self"
+CHECK_ALSO="$CHECK_ALSO
+$CHECKED/tk made|tk-check/tk made|TXT
+$CHECKED/self|tk-check/self|TXT"
 # The deepest program the reader takes, checked: it must fit GS/OS's stack.
 python3 -c "
 n = 63
@@ -80,6 +106,8 @@ for f in tinker/tests/check/*.tnkr tinker/tests/run/*.tnkr; do
     base=$(basename "$f" .tnkr)
     grep -qE ": (Maths|Clock) is a program \(TNKR\)" "$CHECKED/$d-$base" && continue
     echo "tk-check/$d/$base.tnkr|tk-check/$d/$base expected|types|tk-check/Tinker.tnkl|tk-check/c/libs|tk-check/lib"
+    echo "tk-check/$d/$base.tnkr|tk-check/$d/$base made|made|tk-check/Tinker.tnkl|tk-check/c/libs|tk-check/lib"
+    echo "tk-check/$d/$base.tnkr|tk-check/$d/$base made-debug|debug|tk-check/Tinker.tnkl|tk-check/c/libs|tk-check/lib"
 done >> "$OUT/gsos-list.txt"
 ALSO="$ALSO
 $CHECK_ALSO

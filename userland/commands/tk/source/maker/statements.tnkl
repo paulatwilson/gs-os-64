@@ -1,0 +1,302 @@
+// Statements, for the code maker (tinker/gen.c's statement and its parts,
+// written again in Tinker): let and const, if, loops, switch, return,
+// break and continue.
+
+import {
+    A64, fp, xzr, newLabel, place, branch, cbz, bCond, ldr, ldrb, str, mov, movImm, cmp, add, lsl,
+    addImm, fmovFromX, fcmp
+} from "maker/a64";
+import { kind, kindAt, counted, isText, outputCount, outputType } from "maker/types";
+import {
+    Maker, later, callC, push, pop, kindOfNode, storable, framePlace, placeVar, retain,
+    listLen, listItems, bytesLen, bytesItems
+} from "maker/state";
+import { fit, storeVars, rebox, holdsCounted } from "maker/variables";
+import { value } from "maker/values";
+import { empty } from "maker/lists";
+import { assignment, moves } from "maker/setting";
+import { debugLine } from "maker/debug";
+
+export function block(g: Maker, a: A64, n: int): Maker, A64 {
+    let top = g.top;
+    g.top = false;                  // inside { }, even in loose code, variables are local
+    if (n != 0) {
+        for (const item of g.nodes[n].items) {
+            g, a = statement(g, a, item);
+        }
+    }
+    g.top = top;
+    return g, a;
+}
+
+// let and const: each name gets its place; then its value, or empty (0).
+function declaration(g: Maker, a: A64, n: int): Maker, A64 {
+    let vars = g.nodes[n].items;
+    for (const v of vars) {
+        let ok = false;
+        g, ok = storable(g, v, g.nodes[v].type);
+        g = placeVar(g, v);
+    }
+    let b = g.nodes[n].b;
+    if (b != 0) {
+        g, a = value(g, a, b);
+        for (let i = 0; i < vars.length; i++) {
+            g, a = fit(g, a, i, kindAt(g.types, g.nodes, b, i), g.nodes[vars[i]].type);
+        }
+        return storeVars(g, a, n, vars, true);
+    }
+    for (const v of vars) {
+        g, a = empty(g, a, n, g.nodes[v].type);
+        g, a = storeVars(g, a, n, [v], true);
+    }
+    return g, a;
+}
+
+function returnStatement(g: Maker, a: A64, n: int): Maker, A64 {
+    let items = g.nodes[n].items;
+    let fnType = g.fn != 0 ? g.nodes[g.fn].type : 0;
+    let outs = outputCount(g.types, fnType);
+    if (items.length == 1) {
+        g = moves(g, items[0], [], true);       // return f(v): v hands its value over
+        g, a = value(g, a, items[0]);
+        g.moveCall = 0;
+        for (let i = 0; i < outs; i++) {
+            g, a = fit(g, a, i, kindAt(g.types, g.nodes, items[0], i), outputType(g.types, fnType, i));
+        }
+    } else {
+        for (let i = 0; i < items.length; i++) {
+            g, a = value(g, a, items[i]);
+            if (i < outs) {
+                g, a = fit(g, a, 0, kindOfNode(g, items[i]), outputType(g.types, fnType, i));
+            }
+            a = push(a, 0);
+        }
+        for (let i = items.length - 1; i >= 0; i--) {
+            a = pop(a, i);
+        }
+    }
+    return g, branch(a, g.ret);
+}
+
+// switch: the value is kept in a place of its own; each case compares;
+// default, wherever it's written, goes last. No case runs on.
+function switchStatement(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let k = kindOfNode(g, node.a);
+    let text = isText(k);
+    if (k != "int" && k != "float" && k != "bool" && !text) {
+        return later(g, n, "switch on these isn't made yet"), a;
+    }
+    let kept = 0;
+    g, kept = framePlace(g, text);              // a string kept here is given up at ret
+    g, a = value(g, a, node.a);
+    if (text) {                                 // the place may hold one from before (a loop)
+        a = ldr(a, 1, fp, kept);
+        a = str(a, 0, fp, kept);
+        a = mov(a, 0, 1);
+        g, a = callC(g, a, n, "tk_rt_release");
+    } else {
+        a = str(a, 0, fp, kept);
+    }
+    let end = 0;
+    a, end = newLabel(a);
+    let fallback = 0;
+    for (const c of node.items) {
+        let values = g.nodes[c].items;
+        if (values.length == 0) {
+            fallback = c;
+            continue;
+        }
+        let body = 0;
+        let next = 0;
+        a, body = newLabel(a);
+        a, next = newLabel(a);
+        for (const v of values) {
+            g, a = value(g, a, v);
+            g, a = fit(g, a, 0, kindOfNode(g, v), g.nodes[node.a].type);
+            a = ldr(a, 1, fp, kept);
+            if (text) {                         // the case's own and a new reference to the kept
+                a = retain(a, 1);
+                g, a = callC(g, a, v, "tk_rt_compare");
+                a = cmp(a, 0, xzr);
+            } else if (k == "float") {
+                a = fmovFromX(a, 0, 0);
+                a = fmovFromX(a, 1, 1);
+                a = fcmp(a, 1, 0);
+            } else {
+                a = cmp(a, 1, 0);
+            }
+            a = bCond(a, "eq", body);
+        }
+        a = branch(a, next);
+        a = place(a, body);
+        g, a = block(g, a, g.nodes[c].b);
+        a = branch(a, end);
+        a = place(a, next);
+    }
+    if (fallback != 0) {
+        g, a = block(g, a, g.nodes[fallback].b);
+    }
+    return g, place(a, end);
+}
+
+function loopBody(g: Maker, a: A64, body: int, breaks: int, continues: int): Maker, A64 {
+    g.loops = [...g.loops, { breaks, continues }];
+    g, a = block(g, a, body);
+    g.loops = g.loops.slice(0, g.loops.length - 1);
+    return g, a;
+}
+
+// for (let item of list): the list is kept in a place of its own (given up
+// at ret, or when the loop runs again), with the place reached.
+function forOf(g: Maker, a: A64, n: int): Maker, A64 {
+    let node = g.nodes[n];
+    let item = node.decl;
+    let k = kindOfNode(g, node.a);
+    let raw = k == "bytes";                     // one byte an item
+    if ((k != "list" && !raw) || item == 0) {
+        return g, a;
+    }
+    let ok = false;
+    g, ok = storable(g, n, g.nodes[node.a].type);
+    if (!ok) {
+        return g, a;
+    }
+    let was = g.top;
+    g.top = false;                              // its variable belongs to the loop
+    let kept = 0;
+    let at = 0;
+    g, kept = framePlace(g, true);
+    g, at = framePlace(g, false);
+    g, a = value(g, a, node.a);
+    a = ldr(a, 1, fp, kept);
+    a = str(a, 0, fp, kept);
+    a = mov(a, 0, 1);
+    g, a = callC(g, a, n, "tk_rt_release");
+    a = str(a, xzr, fp, at);
+    g = placeVar(g, item);
+    let top = 0;
+    let step = 0;
+    let end = 0;
+    a, top = newLabel(a);
+    a, step = newLabel(a);
+    a, end = newLabel(a);
+    a = place(a, top);
+    a = ldr(a, 0, fp, kept);
+    a = ldr(a, 1, fp, at);
+    a = ldr(a, 2, 0, raw ? bytesLen : listLen);
+    a = cmp(a, 1, 2);
+    a = bCond(a, "ge", end);
+    if (raw) {
+        a = add(a, 0, 0, 1);
+        a = ldrb(a, 0, 0, bytesItems);
+    } else {
+        a = movImm(a, 2, 3);
+        a = lsl(a, 1, 1, 2);                    // 8 bytes an item
+        a = add(a, 0, 0, 1);
+        a = ldr(a, 0, 0, listItems);
+    }
+    if (holdsCounted(g, item)) {
+        a = retain(a, 0);
+    }
+    g, a = storeVars(g, a, n, [item], true);
+    g, a = loopBody(g, a, node.d, end, step);
+    a = place(a, step);
+    a = ldr(a, 1, fp, at);
+    a = addImm(a, 1, 1, 1);
+    a = str(a, 1, fp, at);
+    a = branch(a, top);
+    a = place(a, end);
+    g.top = was;
+    return g, a;
+}
+
+export function statement(g: Maker, a: A64, n: int): Maker, A64 {
+    if (n == 0) {
+        return g, a;
+    }
+    g.here = n;
+    g, a = debugLine(g, a, n);
+    let node = g.nodes[n];
+    let top = 0;
+    let end = 0;
+    let other = 0;
+    switch (node.kind) {
+        case "let", "const": { return declaration(g, a, n); }
+        case "assign": { return assignment(g, a, n); }
+        case "do": {
+            g, a = value(g, a, node.a);
+            let done = node.a;
+            if (done != 0 && (g.nodes[done].kind == "call" || g.nodes[done].kind == "try") &&
+                counted(kindOfNode(g, done))) {
+                g, a = callC(g, a, n, "tk_rt_release");     // a string or list made and not used
+            }
+            return g, a;
+        }
+        case "block": { return block(g, a, n); }
+        case "if": {
+            a, end = newLabel(a);
+            a, other = newLabel(a);
+            g, a = value(g, a, node.a);
+            a = cbz(a, 0, other);
+            g, a = block(g, a, node.b);
+            a = branch(a, end);
+            a = place(a, other);
+            if (node.c != 0 && g.nodes[node.c].kind == "if") {
+                g, a = statement(g, a, node.c);
+            } else {
+                g, a = block(g, a, node.c);
+            }
+            return g, place(a, end);
+        }
+        case "while": {
+            a, top = newLabel(a);
+            a, end = newLabel(a);
+            a = place(a, top);
+            g, a = value(g, a, node.a);
+            a = cbz(a, 0, end);
+            g, a = loopBody(g, a, node.b, end, top);
+            a = branch(a, top);
+            return g, place(a, end);
+        }
+        case "for": {
+            let was = g.top;
+            g.top = false;                      // its variable belongs to the loop
+            g, a = statement(g, a, node.a);
+            a, top = newLabel(a);
+            a, end = newLabel(a);
+            a, other = newLabel(a);             // the step, where continue goes
+            a = place(a, top);
+            if (node.b != 0) {
+                g, a = value(g, a, node.b);
+                a = cbz(a, 0, end);
+            }
+            g, a = loopBody(g, a, node.d, end, other);
+            a = place(a, other);
+            let start = node.a;
+            if (start != 0 && (g.nodes[start].kind == "let" || g.nodes[start].kind == "const")) {
+                for (const v of g.nodes[start].items) {
+                    if (g.nodes[v].boxed) {
+                        g, a = rebox(g, a, n, v);
+                    }
+                }
+            }
+            g, a = statement(g, a, node.c);
+            a = branch(a, top);
+            a = place(a, end);
+            g.top = was;
+            return g, a;
+        }
+        case "break", "continue": {
+            if (g.loops.length > 0) {
+                let l = g.loops[g.loops.length - 1];
+                a = branch(a, node.kind == "break" ? l.breaks : l.continues);
+            }
+            return g, a;
+        }
+        case "return": { return returnStatement(g, a, n); }
+        case "switch": { return switchStatement(g, a, n); }
+        case "for-of": { return forOf(g, a, n); }
+    }
+    return g, a;
+}

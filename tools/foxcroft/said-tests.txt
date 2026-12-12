@@ -1,0 +1,148 @@
+# Tests for the Said parser with Little Foxcroft's words (tools/foxcroft/saidtest.c).
+noun pond, millpond, water, surface
+noun gate, garden gate, wandering gate
+noun signpost, sign post, signs, arms
+noun pillar box, postbox, post box, letter box
+noun post office, office, shop, bow window, window, stamps
+noun lane, road, ground, cobbles, puddle
+noun parish map, wall map, pins
+noun kettle, pot-hook, hook
+# (no noun fish yet: catch fish can't parse, fish is only a verb)
+
+> look
+= look
+= look[/*]
+! look/*
+! take
+> look at the big oak
+= look/oak
+= look/oak<big
+= look/oak<[small]
+! look/oak<small
+= look[/oak]
+! look
+= look>
+> examine tree
+= look/oak
+> l
+= look
+> look under the flowerpot
+= look<under/flowerpot
+= look/pot
+! look<behind/flowerpot
+> lift the pot
+= lift/flowerpot
+= take,lift/flowerpot
+> pick up the logs
+= take/logs
+= take<up/logs
+> pick the logs up
+= take/logs
+> put the logs in the grate
+= put/logs/fire
+= put/logs/fire<in
+= put/logs/grate
+! put/logs
+= put/logs>
+= put//fire
+> give the biscuit to the hob
+= give/biscuit/hob
+= give/biscuit/hob<to
+> give the hob the biscuit
+= give/biscuit/hob
+> feed the biscuit to the chimney hob
+= give/biscuit/hob
+> give it to him
+= give/biscuit/hob
+> talk to the hob
+= talk/hob
+= talk<to/hob
+> light the fire with a match
+! light/fire
+= light/fire/matches
+= light/fire/matches<with
+= light/fire[/matches]
+> light fire
+= light/fire
+= light/fire[/matches]
+> strike a match
+= light/matches
+> sit in the armchair
+= sit/chair
+= sit<in/armchair
+> sit down
+= sit
+= sit<down
+> search the cushions
+= look/cushions
+> look under cushions
+= look<under/cushions
+> take the logs
+= take/logs
+> take logs
+= take/logs
+> tell the briars the truth
+= tell/truth/briars
+> tell truth to briars
+= tell/truth/briars
+> tell briars
+= tell/briars
+= tell>
+> read the toll stone
+= read/stone
+> take the shiny watch
+= take/watch<shiny
+= take/watch
+> wind watch
+= wind/watch
+> buy a ginger biscuit
+= buy/biscuit
+> buy gingernuts
+= buy/biscuit
+> look at the post office
+= look/post office
+> post letter
+? word
+> inventory
+= inventory
+> i
+= inventory
+> goto 3
+= goto/number
+= enter/*
+> open the door
+= open/door
+> knock on the hatch
+= knock/hatch
+= knock<on/hatch
+> put ear to oak
+= put/ear/oak
+> listen to the oak
+= listen/oak
+> catch fish
+? sense
+> the
+? sense
+> take it
+= take/oak
+> carefully lift the flowerpot
+= lift/flowerpot
+> looking at the kettle
+= look/kettle
+> examine the matches
+= look/matches
+> take box of matches
+= take/matches
+> xyzzy
+? word
+> check between the cushions
+= look<between/cushions
+noun fish, carp, trout
+> catch fish
+= catch/fish
+> fish
+= catch
+> drop it
+= put/fish
+> look under it
+= look<under/fish

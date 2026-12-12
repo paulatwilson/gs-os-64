@@ -1,0 +1,378 @@
+// Making code: the code maker's face (tinker/gen.c's functions and tk_gen,
+// written again in Tinker). A checked program becomes one made object:
+// the code, the read-only data, the globals' room, four symbols and the
+// fix-ups the linker fills in. makeReport prints it a line at a time, as
+// tkbuild -made prints gen.c's (link.c's lk_made_lines), so the two can be
+// compared.
+//
+// A function's frame (fp points at its bottom):
+//
+//   fp + frame + 8   the caller's lr   } saved by the first instruction
+//   fp + frame       the caller's fp   }
+//   fp + 0 ...       this function's variables, 8 bytes each
+//
+// Values pushed while working something out go below, at sp, 16 bytes
+// each. x0 to x7 carry inputs and results; x16 and x17 are scratch.
+
+import { Checker } from "checker/types";
+import { checkReport } from "checker/checker";
+import {
+    A64, fp, lr, sp, xzr, newA64, here, newLabel, place, finish, nop, stpPre, ldpPost, ldr, str, ret,
+    movSp, movImm, cmp, bCond, stp, addImm, branch
+} from "maker/a64";
+import { outputCount, outputType } from "maker/types";
+import {
+    Maker, Fix, registers, x16, x17, newMaker, later, callC, addData, address, makeStops, framePlace, placeVar,
+    moveSp, storable, functionCode, functionSelf, dataSymbol, codeSymbol, globalsSymbol
+} from "maker/state";
+import { newBox } from "maker/variables";
+import { block, statement } from "maker/statements";
+import { failed } from "maker/values";
+import { debugTableAddress, debugEnter, debugTable } from "maker/debug";
+
+// Room the frame's clearing is made in, in instructions.
+const clearRoom = 8;
+
+// Room for the frame's two instructions, filled in once its size is known.
+function frameRoom(g: Maker, a: A64, which: int): Maker, A64 {
+    g.frameAt[which] = here(a);
+    a = nop(a);
+    return g, nop(a);
+}
+
+// Room to clear the frame, filled in once it's known to hold strings.
+function clearingRoom(g: Maker, a: A64): Maker, A64 {
+    g.frameAt[2] = here(a);
+    for (let i = 0; i < clearRoom; i++) {
+        a = nop(a);
+    }
+    return g, a;
+}
+
+function fillFrame(g: Maker, a: A64): Maker, A64 {
+    let frame = (g.frame + 15) & ~15;
+    let ok = false;
+    if (g.strings.length > 0) {
+        // clear: x16 = fp; x17 = fp + frame; while x16 < x17, 16 bytes at a time
+        let t = newA64();
+        let again = 0;
+        let done = 0;
+        t, again = newLabel(t);
+        t, done = newLabel(t);
+        t = movSp(t, x16, fp);
+        t = moveSp(t, x17, fp, frame);
+        t = place(t, again);
+        t = cmp(t, x16, x17);
+        t = bCond(t, "hs", done);
+        t = stp(t, xzr, xzr, x16, 0);
+        t = addImm(t, x16, x16, 16);
+        t = branch(t, again);
+        t = place(t, done);
+        t, ok = finish(t);
+        if (t.error != "" || t.code.length > clearRoom) {
+            g = later(g, 0, "this function's frame couldn't be cleared");
+        }
+        for (let i = 0; i < t.code.length && i < clearRoom; i++) {
+            a.code[g.frameAt[2] + i] = t.code[i];
+        }
+    }
+    for (let which = 0; which < 2; which++) {
+        let t = newA64();
+        // make: sp -= frame;  drop: sp = fp + frame
+        if (which == 0) {
+            t = moveSp(t, sp, sp, -frame);
+        } else {
+            t = moveSp(t, sp, fp, frame);
+        }
+        for (let i = 0; i < t.code.length && i < 2; i++) {
+            a.code[g.frameAt[which] + (2 - t.code.length) + i] = t.code[i];
+        }
+        if (t.error != "") {
+            g = later(g, 0, "this function's variables don't fit in its frame");
+        }
+    }
+    return g, a;
+}
+
+function begin(g: Maker, a: A64): Maker, A64 {
+    a = stpPre(a, fp, lr, sp, -16);
+    g, a = frameRoom(g, a, 0);
+    a = movSp(a, fp, sp);
+    g, a = clearingRoom(g, a);
+    g.frame = 0;
+    g.strings = [];
+    g.dvars = [];
+    let label = 0;
+    a, label = newLabel(a);
+    g.ret = label;
+    g.failed = -1;
+    return g, a;
+}
+
+function end(g: Maker, a: A64): Maker, A64 {
+    a = place(a, g.ret);
+    if (g.strings.length > 0 || g.debug) {     // give up its strings, keeping the results
+        for (let r = 0; r < registers; r += 2) {
+            a = stpPre(a, r, r + 1, sp, -16);
+        }
+        if (g.debug) {
+            g, a = callC(g, a, g.fn, "tk_rt_debug_leave");
+        }
+        for (const s of g.strings) {
+            a = ldr(a, 0, fp, s);
+            g, a = callC(g, a, g.fn, "tk_rt_release");
+        }
+        for (let r = registers - 2; r >= 0; r -= 2) {
+            a = ldpPost(a, r, r + 1, sp, 16);
+        }
+    }
+    g, a = frameRoom(g, a, 1);
+    a = ldpPost(a, fp, lr, sp, 16);
+    a = ret(a);
+    return fillFrame(g, a);
+}
+
+// A function or an arrow, at its label.
+function makeFunction(g: Maker, a: A64, fn: int): Maker, A64 {
+    let fnType = g.nodes[fn].type;
+    let inputs = g.nodes[fn].items;
+    let outs = outputCount(g.types, fnType);
+    if (inputs.length > registers || outs > registers) {
+        return later(g, fn, `functions with more than ${registers} inputs or results aren't made yet`), a;
+    }
+    let ok = false;
+    for (let i = 0; i < outs; i++) {
+        g, ok = storable(g, fn, outputType(g.types, fnType, i));
+    }
+    a = place(a, g.slots[fn]);
+    let top = g.top;
+    g.top = false;
+    g.fn = fn;
+    g, a = begin(g, a);
+    if (g.nodes[fn].captures.length > 0) {      // before any call: x9 is the arrow itself
+        let self = 0;
+        g, self = framePlace(g, false);
+        g.self = self;
+        a = str(a, functionSelf, fp, self);
+    }
+    for (let i = 0; i < inputs.length; i++) {
+        let v = inputs[i];
+        g, ok = storable(g, v, g.nodes[v].type);
+        g = placeVar(g, v);
+        a = str(a, i, fp, g.slots[v]);
+    }
+    for (const v of inputs) {                   // an input an arrow sees goes into a box
+        if (g.nodes[v].boxed) {
+            a = ldr(a, 0, fp, g.slots[v]);
+            g, a = newBox(g, a, fn, v);
+            a = str(a, 0, fp, g.slots[v]);
+        }
+    }
+    let fix = 0;
+    g, a, fix = debugEnter(g, a, fn);
+    g, a = block(g, a, g.nodes[fn].b);
+    a = movImm(a, 0, 0);                        // reaching the end: no result, or none for an error
+    if (g.failed >= 0) {
+        a = branch(a, g.ret);
+        g, a = failed(g, a);
+    }
+    g, a = end(g, a);
+    if (g.debug) {
+        let name = "=>";
+        if (g.nodes[fn].kind == "function") {
+            name = g.nodes[fn].text;
+        }
+        g = debugTable(g, name, g.dvars, fix, fn);
+    }
+    g.top = top;
+    g.fn = 0;
+    return g, a;
+}
+
+// The arrows met so far, each made as a function; they may meet more.
+function arrows(g: Maker, a: A64): Maker, A64 {
+    let name = g.fileName;
+    let nameAt = g.fileNameAt;
+    while (g.pending.length > 0) {
+        let p = g.pending[g.pending.length - 1];
+        g.pending = g.pending.slice(0, g.pending.length - 1);
+        g.fileName = p.fileName;
+        g.fileNameAt = p.fileNameAt;
+        g, a = makeFunction(g, a, p.arrow);
+        g, a = makeStops(g, a);
+    }
+    g.fileName = name;
+    g.fileNameAt = nameAt;
+    return g, a;
+}
+
+// A file's name, as a C string in the read-only data, for its stops and calls.
+function useFile(g: Maker, name: string): Maker {
+    let at = 0;
+    g, at = addData(g, [...bytes(name), 0], 1);
+    g.fileName = name;
+    g.fileNameAt = at;
+    return g;
+}
+
+// What was made: the maker's state and the instructions, main's label.
+type Made = {
+    g: Maker;
+    a: A64;
+    main: int;
+};
+
+// A checked program made into code.
+function makeProgram(c: Checker, debug: bool): Made {
+    let g = newMaker(c, debug);
+    let a = newA64();
+    let label = 0;
+    // Every function gets its label first, so any can call any.
+    for (const m of c.order) {
+        for (const n of g.nodes[c.modules[m].program].items) {
+            if (n != 0 && g.nodes[n].kind == "function" && !g.nodes[n].external) {
+                a, label = newLabel(a);
+                g.slots[n] = label;
+            }
+        }
+    }
+    // main: each file's top-level code, in order, then 0 for "all went well".
+    let main = 0;
+    a, main = newLabel(a);
+    a = place(a, main);
+    g, a = begin(g, a);
+    g, a = callC(g, a, 0, "tk_rt_start");       // argc and argv, still in x0 and x1, for args()
+    let globalsFix = 0;
+    let mainFix = 0;
+    if (debug) {                                // the globals' table, where they are, and the data
+        g, a = debugTableAddress(g, a, 0);
+        globalsFix = g.tableFix;
+        g, a = address(g, a, 1, globalsSymbol, 0);
+        g, a = address(g, a, 2, dataSymbol, 0);
+        g, a = callC(g, a, 0, "tk_rt_debug_start");
+        g, a, mainFix = debugEnter(g, a, 0);
+    }
+    for (const m of c.order) {
+        g = useFile(g, c.modules[m].name);
+        for (const n of g.nodes[c.modules[m].program].items) {
+            g.top = true;
+            let k = n != 0 ? g.nodes[n].kind : "none";
+            if (n != 0 && k != "function" && k != "type" && k != "import") {
+                g, a = statement(g, a, n);
+            }
+        }
+    }
+    g.top = false;
+    a = movImm(a, 0, 0);
+    g, a = end(g, a);
+    if (debug) {
+        g = debugTable(g, "", g.dvars, mainFix, 0);
+        g = debugTable(g, "", g.dglobals, globalsFix, 0);
+    }
+    g, a = makeStops(g, a);
+    g, a = arrows(g, a);
+    for (const m of c.order) {
+        g = useFile(g, c.modules[m].name);
+        for (const n of g.nodes[c.modules[m].program].items) {
+            if (n != 0 && g.nodes[n].kind == "function" && !g.nodes[n].external) {
+                g, a = makeFunction(g, a, n);
+                g, a = makeStops(g, a);
+                g, a = arrows(g, a);
+            }
+        }
+    }
+    let ok = false;
+    a, ok = finish(a);
+    if (!ok && g.messages.length == 0) {
+        g = later(g, 0, `couldn't make the code: ${a.error} (a bug in Tinker)`);
+    }
+    // Each function value's code, now placed.
+    for (const lit of g.literals) {
+        for (let j = 0; j < g.dataFixups.length; j++) {
+            if (g.dataFixups[j].at == lit.at + functionCode) {
+                g.dataFixups[j].addend = a.labels[lit.label] * 4;
+            }
+        }
+    }
+    return { g, a, main };
+}
+
+// ---- What tk says ----
+
+const hexDigits = "0123456789abcdef";
+
+// v in hex, as C's %lx writes it: all 64 bits, no leading zeros.
+function hex(v: int): string {
+    if (v == 0) {
+        return "0";
+    }
+    let text = "";
+    let left = v;
+    while (left != 0) {
+        text = hexDigits[left & 15] + text;
+        left = left >>> 4;
+    }
+    return text;
+}
+
+function sectionLine(n: int, sectionKind: string, name: string, align: int, size: int): string {
+    return `section ${n} ${sectionKind} ${name} align ${hex(align)} size ${hex(size)}`;
+}
+
+function fixupLines(lines: string[], section: int, fixes: Fix[], scale: int): string[] {
+    for (const f of fixes) {
+        lines = [...lines, `fixup section ${section} at ${hex(f.at * scale)} type ${hex(f.kind)} ${f.symbol} ${hex(f.addend)}`];
+    }
+    return lines;
+}
+
+// The made object, a line at a time, as lk_made_lines prints it.
+function madeLines(made: Made): string[] {
+    let g = made.g;
+    let code = made.a.code;
+    let lines: string[] = [sectionLine(0, "code", ".text.tinker", 4, code.length * 4)];
+    for (let i = 0; i < code.length; i++) {
+        lines = [...lines, `${hex(i * 4)} ${hex(code[i])}`];
+    }
+    let data = g.data;
+    if (data.length == 0) {
+        data = [0];
+    }
+    lines = [...lines, sectionLine(1, "rodata", ".rodata.tinker", 8, data.length)];
+    for (let at = 0; at < data.length; at += 16) {
+        let line = hex(at);
+        for (let b = at; b < at + 16 && b < data.length; b++) {
+            line = line + " " + hex(data[b]);
+        }
+        lines = [...lines, line];
+    }
+    lines = [...lines, sectionLine(2, "zero", ".bss.tinker", 8, g.globals != 0 ? g.globals : 8)];
+    lines = [...lines,
+        `symbol main section 0 at ${hex(made.a.labels[made.main] * 4)} global`,
+        `symbol ${dataSymbol} section 1 at 0 local`,
+        `symbol ${codeSymbol} section 0 at 0 local`,
+        `symbol ${globalsSymbol} section 2 at 0 local`];
+    lines = fixupLines(lines, 0, g.fixups, 4);
+    return fixupLines(lines, 1, g.dataFixups, 1);
+}
+
+// What tk says about making a checked program: its mistakes (the
+// checker's, or the maker's), or the made object, as tkbuild -made prints
+// it. With `debug`, the code calls the runtime's debugger, as tkbuild
+// -debug makes it. Also how many mistakes there were.
+export function makeReport(c: Checker, debug: bool): string[], int {
+    let lines, count = checkReport(c, false);
+    if (count > 0) {
+        return lines, count;
+    }
+    let made = makeProgram(c, debug);
+    let g = made.g;
+    if (g.messages.length > 0) {
+        let said: string[] = [];
+        for (const m of g.messages) {
+            said = [...said, `${m.file}, line ${m.line}, column ${m.col}: ${m.text}`];
+        }
+        return said, g.messages.length;
+    }
+    return madeLines(made), 0;
+}

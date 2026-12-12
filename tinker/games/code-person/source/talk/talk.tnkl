@@ -2,6 +2,7 @@
 // field and presses Send (or Return); reply picks what he says back from
 // the words and his mood. No brain yet: written answers only.
 import { Canvas, text, newPath, addRoundRect, fillPath } from "Ink";
+import { floor } from "Maths";
 import { width, height } from "screen/screen";
 import { offByOneTitle, offByOne } from "talk/songs";
 
@@ -57,13 +58,38 @@ function plain(words: string): string {
 const askFeeling = ["how are you feeling", "how are you doing", "are you all right"];
 const askWant = ["what do you want to do", "what would you like to do", "what do you fancy doing"];
 
+// What he says when he's asked what he wants: a line from the list for
+// what he's chosen.
+export const restLines = ["I could do with a nap.", "My feet have had enough. I'm off to bed.",
+                          "Even my glow feels sleepy."];
+export const walkLines = ["I fancy a wander.", "I'll stretch my legs.", "Let's see what's going on round the room."];
+
+// One of lines, by roll (0 up to 1), leaving out any in avoid (what he
+// said last time) unless that leaves none.
+export function pickLine(lines: string[], avoid: string[], roll: float): string {
+    let choices: string[] = [];
+    for (let l of lines) {
+        if (!avoid.includes(l)) {
+            choices = [...choices, l];
+        }
+    }
+    if (choices.length == 0) {
+        choices = lines;
+    }
+    let i = floor(roll * choices.length);
+    i = i < 0 ? 0 : (i >= choices.length ? choices.length - 1 : i);
+    return choices[i];
+}
+
 // Whether the words ask how he's feeling, any of the ways he knows.
 export function asksFeeling(words: string): bool {
     return askFeeling.includes(plain(words));
 }
 
-// His answer to the player's words, in this mood.
-export function reply(words: string, mood: int): Reply {
+// His answer to the player's words, in this mood. Asked what he wants,
+// his mood chooses rest or a walk, then roll picks the line, never one in
+// avoid (his last line for each choice) if there's another.
+export function reply(words: string, mood: int, avoid: string[], roll: float): Reply {
     let asked = plain(words);
     if (askFeeling.includes(asked)) {
         let said = mood == tired ? "I could do with a nap." : "Ready to see what today brings.";
@@ -71,9 +97,11 @@ export function reply(words: string, mood: int): Reply {
     }
     if (askWant.includes(asked)) {
         if (mood == tired) {
-            return { words: "I'd like a rest.", songTitle: "", song: [], action: actRest, event: eventNone };
+            return { words: pickLine(restLines, avoid, roll), songTitle: "", song: [], action: actRest,
+                     event: eventNone };
         }
-        return { words: "I fancy a wander.", songTitle: "", song: [], action: actWander, event: eventNone };
+        return { words: pickLine(walkLines, avoid, roll), songTitle: "", song: [], action: actWander,
+                 event: eventNone };
     }
     // Said to him, as whole sentences only: "Someone called me useless"
     // isn't calling him it.
@@ -128,8 +156,6 @@ export function checkReplies(): string[] {
         { said: "  how are you FEELING  ", mood: tired, want: "I could do with a nap." },
         { said: "What's your name?", mood: rested, want: "Could you ask me another way?" },
         { said: "What's your name?", mood: tired, want: "Could you ask me another way?" },
-        { said: "What do you want to do?", mood: tired, want: "I'd like a rest." },
-        { said: "What do you want to do?", mood: rested, want: "I fancy a wander." },
         { said: "You're brilliant", mood: rested, want: "Thanks! That made me smile." },
         { said: "you\u{2019}re BRILLIANT!", mood: tired, want: "Thanks! That made me smile." },
         { said: "This game is rubbish.", mood: rested, want: "Oh. What's gone wrong?" },
@@ -141,24 +167,46 @@ export function checkReplies(): string[] {
         { said: "How are you doing?", mood: tired, want: "I could do with a nap." },
         { said: "Are you all right?", mood: rested, want: "Ready to see what today brings." },
         { said: "are you ALL RIGHT", mood: tired, want: "I could do with a nap." },
-        { said: "What would you like to do?", mood: rested, want: "I fancy a wander." },
-        { said: "What would you like to do?", mood: tired, want: "I'd like a rest." },
-        { said: "What do you fancy doing?", mood: rested, want: "I fancy a wander." },
-        { said: "What do you fancy doing?", mood: tired, want: "I'd like a rest." },
         { said: "This game is rubbish", mood: tired, want: "Oh. What's gone wrong?" },
         { said: "Someone called me useless", mood: tired, want: "Could you ask me another way?" },
         { said: "Sing me a song", mood: rested, want: "Could you ask me another way?" },
     ];
     for (let k of cases) {
-        let r = reply(k.said, k.mood);
-        let act = k.want == "I'd like a rest." ? actRest : (k.want == "I fancy a wander." ? actWander : actNone);
+        let r = reply(k.said, k.mood, [], 0.5);
         // Only being called useless is HURT.
         let hurt = k.want == "That hurt. Please don't call me that." ? eventHurt : eventNone;
-        let ok = r.words == k.want && r.song.length == 0 && r.action == act && r.event == hurt;
+        let ok = r.words == k.want && r.song.length == 0 && r.action == actNone && r.event == hurt;
         out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(k.mood)}: "${k.said}" -> "${r.words}", event ${eventName(r.event)}`];
     }
+    // Asked what he wants, each way, in each mood, often: rest when
+    // tired and a walk when rested, a line from that choice's list, never
+    // the one he said last time, and more than one of them.
+    for (let ask of ["What do you want to do?", "what would you like to do", "What do you fancy doing?"]) {
+        for (let m of [rested, tired]) {
+            let lines = m == tired ? restLines : walkLines;
+            let act = m == tired ? actRest : actWander;
+            let last = "";
+            let seen: string[] = [];
+            let ok = true;
+            for (let n = 0; n < 9; n++) {
+                let r = reply(ask, m, [last], float(n) / 9);
+                ok = ok && lines.includes(r.words) && r.words != last && r.action == act && r.event == eventNone &&
+                     r.song.length == 0;
+                if (!seen.includes(r.words)) {
+                    seen = [...seen, r.words];
+                }
+                last = r.words;
+            }
+            ok = ok && seen.length == lines.length;
+            out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(m)}: "${ask}" x9 -> ${seen.length} different lines, no repeats, ${act == actRest ? "rest" : "walk"} each time`];
+        }
+    }
+    // A roll of 0 or 1, or only the line to avoid: still a line.
+    let edge = pickLine(walkLines, [], 0.0) == walkLines[0] && pickLine(walkLines, [], 1.0) == walkLines[2] &&
+               pickLine(["Only."], ["Only."], 0.5) == "Only.";
+    out = [...out, `${edge ? "PASS" : "FAIL"}  pickLine: rolls of 0 and 1, and nothing but the line to avoid`];
     for (let m of [rested, tired]) {
-        let r = reply("Sing Off By One", m);
+        let r = reply("Sing Off By One", m, [], 0.5);
         let ok = r.words == "" && r.songTitle == offByOneTitle && r.song.length == offByOne.length && r.event == eventNone;
         out = [...out, `${ok ? "PASS" : "FAIL"}  ${moodName(m)}: "Sing Off By One" -> song "${r.songTitle}", ${r.song.length} lines`];
     }
