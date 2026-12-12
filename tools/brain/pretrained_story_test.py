@@ -22,7 +22,7 @@ def verify(path):
 
 
 def main():
-    runner = shutil.which('llama-cli')
+    runner = shutil.which('llama-completion')
     if runner is None:
         raise SystemExit('Install llama.cpp first: brew install llama.cpp')
     output = WORK / 'smollm2-story-test-v1.json'
@@ -44,11 +44,14 @@ def main():
         opening = case['opening']
         prompt = f'Continue this story in two short sentences. Do not repeat the opening.\n\n{opening}'
         result = subprocess.run(
-            [runner, '-m', str(model), '--conversation', '--single-turn',
-             '--no-display-prompt', '--simple-io', '--no-color', '-c', '512',
-             '-n', '64', '--temp', '0.6', '--seed', str(64 + index), '-p', prompt],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, timeout=120, check=True,
+            [runner, '-m', str(model), '--device', 'none', '-ngl', '0', '-t', '2',
+             '--conversation', '--single-turn', '--no-display-prompt', '--simple-io',
+             '--color', 'off', '-c', '512', '-n', '64', '--temp', '0.6',
+             '--seed', str(64 + index), '-p', prompt],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
         )
+        if result.returncode != 0:
+            raise SystemExit(f'llama-completion failed on opening {index + 1}:\n{result.stderr.strip()}')
         rows.append(dict(opening=opening, overnight_reply=case['continuation'],
                          pretrained_output=result.stdout.strip()))
         print(f'{opening}\n{result.stdout.strip()}\n', flush=True)
