@@ -666,7 +666,6 @@ static void refresh_desktop(struct scout *s)
     place_desktop(s, err == GS_OK);
 }
 
-static bool host_there(void);
 static void show_host_drive(struct scout *s, bool learn_type);
 static void open_host(struct scout *s);
 
@@ -2583,17 +2582,6 @@ static bool ask_for_host(struct scout *s)
                      "exchange", "allow", task };
     int id = gs_spawn(addo, 6, args);
     return id >= 0 && gs_wait(id) == 0;
-}
-
-/* Is there a host computer (GS/OS in QEMU on a Mac, say)? Only "no such
- * device" says no: someone not allowed to use it yet (not an admin) gets
- * "denied" first, so it's shown and asks when opened. */
-static bool host_there(void)
-{
-    int err = (int)gs_exchange(GS_EXCHANGE_OPEN, NULL, 0);
-    if (err == GS_OK)
-        gs_exchange(GS_EXCHANGE_CLOSE, NULL, 0);
-    return err != GS_ERR_NOT_FOUND;
 }
 
 /* Local Host on the desktop, with its computer's drive. The kind is asked

@@ -961,10 +961,9 @@ else
 endif
 SCREEN_W := $(word 1,$(subst x, ,$(SCREEN)))
 SCREEN_H := $(word 2,$(subst x, ,$(SCREEN)))
-# QEMU's control socket, used by make paste to type the Mac's
-# clipboard into GS/OS (tools/paste.py). Test runs can move it.
+# QEMU's control socket (screenshots and the like). Test runs can move it.
+# Copy and paste with the Mac goes through GS/Bridge (docs/bridge-spec.md).
 QMP_SOCK ?= $(BUILD)/qmp.sock
-LAYOUT ?= british-mac
 # make run GPU=3d: the Mac's 3D QEMU (virtio-gpu-gl, virgl), built into
 # ~/opt/qemu-3d by tools/qemu-3d/build.sh. Its window is SDL with OpenGL,
 # not Cocoa, the same size and as sharp (our patch). screendump works; VNC doesn't (QEMU won't mix it with GL),
@@ -1023,9 +1022,6 @@ QEMU_SCREEN += -audiodev $(QEMU_AUDIO),id=sound0 -device virtio-sound-device,aud
 # make run-text: no screen at all, as before Phase 4.
 QEMU_TEXT := -nographic
 
-paste:
-	python3 tools/paste.py --socket $(QMP_SOCK) --layout $(LAYOUT)
-.PHONY: paste
 
 # Extra QEMU options for a single run, e.g. for a test script:
 #   make run DISK=/tmp/test.img QEMU_EXTRA="-display none"

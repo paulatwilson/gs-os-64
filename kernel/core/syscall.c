@@ -1164,22 +1164,13 @@ static i64 bell_call(struct process *p, u64 op, u64 a1, u64 a2)
     return GS_OK;
 }
 
+/* The host channel: system programs only, which is GS/Bridge
+ * (docs/bridge-spec.md); everyone else asks it. One holder at a time. */
 static i64 sys_exchange(struct process *p, u64 op, u64 address, u64 len)
 {
     static int owner;
-    static int allowed;              /* a task an admin let in (GS_EXCHANGE_ALLOW) */
     int task = task_current()->id;
-    if (op == GS_EXCHANGE_ALLOW) {
-        if (!is_admin(p))
-            return GS_ERR_DENIED;
-        if (!task_alive((int)address))
-            return GS_ERR_NO_TASK;
-        allowed = (int)address;
-        return GS_OK;
-    }
-    /* Admins with admin on, or the one task an admin let in, while it
-     * lives (task ids are never used again). */
-    if (!is_admin(p) && !(allowed && task == allowed && task_alive(allowed)))
+    if (!is_system(p))
         return GS_ERR_DENIED;
     if (op == GS_EXCHANGE_OPEN) {
         u64 flags = irq_save();

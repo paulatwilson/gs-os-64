@@ -112,57 +112,15 @@ static int take_text(const u8 *text, u64 length)
     return GS_OK;
 }
 
-/* Our box for GS/Bridge's answers, opened the first time:
- * PERSON/bridge.TASK. Only we and the system can post to it. */
-static int bridge_answers = -1;
-static char bridge_answer_name[GS_BOX_NAME];
-static u32 bridge_serial;
-
-static int open_bridge_answers(void)
-{
-    if (bridge_answers >= 0)
-        return GS_OK;
-    struct gs_user_info me;
-    int err = gs_get_user(&me);
-    if (err)
-        return err;
-    u8 none[16] = { 0 };
-    if ((err = gs_app_box_name(bridge_answer_name, none)) != GS_OK)
-        return err;
-    snprintf(bridge_answer_name + 33, GS_BOX_NAME - 33, "bridge.%d", me.task);
-    int box = gs_box_open(bridge_answer_name, GS_POST_SAME_USER);
-    if (box < 0)
-        return box;
-    bridge_answers = box;
-    return GS_OK;
-}
-
-static void drop_given(i32 share)
-{
-    struct gs_share_info info;
-    if (share > 0 && gs_share_open(share, &info) == GS_OK)
-        gs_share_drop(share);
-}
-
-/* A program copied: its text goes to the host too. No answer asked for. */
+/* A program copied: its text goes to the host too. No answer needed. */
 static void send_to_host(void)
 {
-    int task = gs_box_owner(GS_BRIDGE_BOX);
-    if (task <= 0 || !table)
-        return;
-    for (u32 i = 0; i < table->count; i++) {
+    for (u32 i = 0; table && i < table->count; i++) {
         if (strncmp(table->kinds[i].type, "TXT", sizeof(table->kinds[i].type)) != 0)
             continue;
-        if (gs_share_give(store, task, GS_SHARE_READ_ONLY) != GS_OK)
-            return;
-        struct gs_bridge_letter l;
-        memset(&l, 0, sizeof(l));
-        l.magic = GS_BRIDGE_MAGIC;
-        l.op = GS_BRIDGE_CLIP_PUT;
-        l.share = store;
-        l.offset = table->kinds[i].offset;
-        l.length = table->kinds[i].length;
-        gs_box_post(GS_BRIDGE_BOX, &l, sizeof(l));
+        struct gs_bridge_request r = { GS_BRIDGE_CLIP_PUT, store, table->kinds[i].offset,
+                                       table->kinds[i].length, 0 };
+        gs_bridge_ask(&r, 0, NULL);
         return;
     }
 }
@@ -170,50 +128,19 @@ static void send_to_host(void)
 /* Before a paste or a look: has the host copied since? */
 static void catch_up_with_host(void)
 {
-    int task = gs_box_owner(GS_BRIDGE_BOX);
-    if (task <= 0 || open_bridge_answers() != GS_OK)
+    struct gs_bridge_request r = { GS_BRIDGE_CLIP_GET, 0, 0, 0, 0 };
+    struct gs_bridge_answer a;
+    if (gs_bridge_ask(&r, BRIDGE_MS, &a) != GS_OK || a.status != GS_OK)
+        return;                              /* no GS/Bridge, too slow, or nothing new */
+    if (a.share <= 0) {
+        empty();                             /* the host copied something that isn't text */
         return;
-    struct gs_bridge_letter l;
-    memset(&l, 0, sizeof(l));
-    l.magic = GS_BRIDGE_MAGIC;
-    l.op = GS_BRIDGE_CLIP_GET;
-    l.serial = ++bridge_serial;
-    strlcpy(l.reply, bridge_answer_name, sizeof(l.reply));
-    if (gs_box_post(GS_BRIDGE_BOX, &l, sizeof(l)) != GS_OK)
-        return;
-
-    u64 until = gs_uptime() + BRIDGE_MS;
-    for (;;) {
-        u64 now = gs_uptime();
-        if (now >= until)
-            return;                          /* too slow: keep what we have */
-        struct gs_message m;
-        int len = gs_box_collect(bridge_answers, &m, until - now);
-        if (len < 0)
-            return;
-        struct gs_bridge_answer a;
-        if (m.from_task != task || len != (int)sizeof(a))
-            continue;
-        memcpy(&a, m.data, sizeof(a));
-        if (a.magic != GS_BRIDGE_MAGIC)
-            continue;
-        if (a.serial != bridge_serial) {
-            drop_given(a.share);             /* a late answer to a look that gave up */
-            continue;
-        }
-        if (a.status != GS_OK)
-            return;                          /* nothing new on the host */
-        if (a.share <= 0) {
-            empty();                         /* the host copied something that isn't text */
-            return;
-        }
-        struct gs_share_info in;
-        if (gs_share_open(a.share, &in) == GS_OK) {
-            if (a.length <= in.bytes)
-                take_text((const u8 *)in.address, a.length);
-            gs_share_drop(a.share);
-        }
-        return;
+    }
+    struct gs_share_info in;
+    if (gs_share_open(a.share, &in) == GS_OK) {
+        if (a.length <= in.bytes)
+            take_text((const u8 *)in.address, a.length);
+        gs_share_drop(a.share);
     }
 }
 

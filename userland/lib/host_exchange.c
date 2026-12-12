@@ -1,68 +1,7 @@
+/* The host computer's files, through GS/Bridge (docs/bridge-spec.md).
+ * GS/Bridge alone talks to the host; these ask it. */
+
 #include "host_exchange.h"
-
-#define TIMEOUT_MS 5000
-
-int host_transfer(int op, void *buffer, u64 length)
-{
-    u8 *bytes = buffer;
-    u64 deadline = gs_uptime() + TIMEOUT_MS;
-    unsigned idle_polls = 0;
-    while (length) {
-        i64 n = gs_exchange(op, bytes, length);
-        if (n < 0)
-            return (int)n;
-        if (n) {
-            idle_polls = 0;
-            bytes += n;
-            length -= (u64)n;
-            deadline = gs_uptime() + TIMEOUT_MS;
-        } else if (gs_uptime() >= deadline) {
-            printf("exchange: timed out waiting for the Mac helper\n");
-            return HOST_ERROR_REPORTED;
-        } else if (++idle_polls == 128) {
-            /* The virtual UART refills its small FIFO between polls. */
-            idle_polls = 0;
-            gs_sleep(1);
-        }
-    }
-    return GS_OK;
-}
-
-int host_reply(u64 *length)
-{
-    char line[256];
-    usize used = 0;
-    while (used < sizeof(line) - 1) {
-        int err = host_transfer(GS_EXCHANGE_READ, line + used, 1);
-        if (err)
-            return err;
-        if (line[used] == '\n')
-            break;
-        used++;
-    }
-    if (used == sizeof(line) - 1)
-        return GS_ERR_IO;
-    line[used] = 0;
-    if (!strncmp(line, "ERR ", 4)) {
-        printf("exchange: %s\n", line + 4);
-        return HOST_ERROR_REPORTED;
-    }
-    if (!length)
-        return strcmp(line, "OK") ? GS_ERR_IO : GS_OK;
-
-    if (strncmp(line, "OK ", 3) || !line[3])
-        return GS_ERR_IO;
-    u64 size = 0;
-    for (const char *p = line + 3; *p; p++) {
-        if (*p < '0' || *p > '9' || size > HOST_FILE_LIMIT)
-            return GS_ERR_IO;
-        size = size * 10 + (*p - '0');
-    }
-    if (size > HOST_FILE_LIMIT)
-        return GS_ERR_IO;
-    *length = size;
-    return GS_OK;
-}
 
 bool host_valid_name(const char *name)
 {
@@ -74,95 +13,119 @@ bool host_valid_name(const char *name)
     return true;
 }
 
-/* All commands use the same length-prefixed response and release the port
- * before returning the buffered data to the caller. */
-static int receive(char *request, char **result, u64 *size)
+bool host_there(void)
 {
-    int err = host_transfer(GS_EXCHANGE_WRITE, request, strlen(request));
-    u64 length = 0;
-    if (!err)
-        err = host_reply(&length);
-    if (err)
-        return err;
-
-    u8 *data = gs_new_memory(length + 1);
-    if (!data) {
-        /* Consume the response so the serial connection stays in sync. */
-        u8 discard[256];
-        while (length) {
-            u64 n = length > sizeof(discard) ? sizeof(discard) : length;
-            err = host_transfer(GS_EXCHANGE_READ, discard, n);
-            if (err)
-                return err;
-            length -= n;
-        }
-        return GS_ERR_NO_MEMORY;
-    }
-    err = host_transfer(GS_EXCHANGE_READ, data, length);
-    if (err) {
-        gs_free_memory(data);
-        return err;
-    }
-    data[length] = 0;
-    *result = (char *)data;
-    *size = length;
-    return GS_OK;
+    return gs_box_owner(GS_BRIDGE_BOX) > 0;
 }
 
-static int request_data(char *request, char **data, u64 *size)
+static bool good_path(const char *path)
 {
-    int err = (int)gs_exchange(GS_EXCHANGE_OPEN, NULL, 0);
+    usize n = strlen(path);
+    return n < HOST_PATH_LIMIT && !strchr(path, '\n') && !strchr(path, '\r') && path[0] != '/';
+}
+
+/* "folder/name", or just "name" in the home. */
+static int join(char out[HOST_PATH_LIMIT], const char *folder, const char *name)
+{
+    if (!host_valid_name(name) || !good_path(folder))
+        return GS_ERR_BAD_NAME;
+    int n = snprintf(out, HOST_PATH_LIMIT, "%s%s%s", folder, *folder ? "/" : "", name);
+    return n < HOST_PATH_LIMIT ? GS_OK : GS_ERR_BAD_NAME;
+}
+
+/* The host's words, printed as the old exchange did. */
+static int said_no(const struct gs_bridge_answer *a)
+{
+    if (a->why[0]) {
+        printf("exchange: %s\n", a->why);
+        return HOST_ERROR_REPORTED;
+    }
+    return a->status;
+}
+
+/* Asks with `path` (and `data`) in a share; the answer's data copied out,
+ * ending with a 0, when `result` is given. */
+static int ask(u32 op, const char *path, const void *data, u64 length, char **result, u64 *result_length)
+{
+    u64 path_bytes = path ? strlen(path) + 1 : 0;
+    i32 share = 0;
+    struct gs_bridge_request r = { op, 0, path_bytes, length, 0 };
+    if (path_bytes + length) {
+        struct gs_share_info out;
+        share = gs_share_make(path_bytes + length, &out);
+        if (share < 0)
+            return share;
+        if (path)
+            memcpy((void *)out.address, path, path_bytes);
+        if (length)
+            memcpy((u8 *)out.address + path_bytes, data, length);
+        r.share = share;
+    }
+    struct gs_bridge_answer a;
+    int err = gs_bridge_ask(&r, GS_FOREVER, &a);
+    if (share > 0)
+        gs_share_drop(share);                /* GS/Bridge has its own hold */
     if (err)
         return err;
-    err = receive(request, data, size);
-    gs_exchange(GS_EXCHANGE_CLOSE, NULL, 0);
-    return err;
+    if (a.status)
+        return said_no(&a);
+    if (!result) {
+        if (a.share > 0) {
+            struct gs_share_info info;
+            if (gs_share_open(a.share, &info) == GS_OK)
+                gs_share_drop(a.share);
+        }
+        return GS_OK;
+    }
+    char *copy = gs_new_memory(a.length + 1);
+    if (!copy)
+        err = GS_ERR_NO_MEMORY;
+    struct gs_share_info in;
+    if (a.share > 0 && gs_share_open(a.share, &in) == GS_OK) {
+        if (copy && a.length <= in.bytes)
+            memcpy(copy, (void *)in.address, a.length);
+        else if (copy)
+            err = GS_ERR_IO;
+        gs_share_drop(a.share);
+    } else if (a.length && copy) {
+        err = GS_ERR_IO;
+    }
+    if (err) {
+        gs_free_memory(copy);
+        return err;
+    }
+    copy[a.length] = 0;
+    *result = copy;
+    if (result_length)
+        *result_length = a.length;
+    return GS_OK;
 }
 
 int host_type(char **type)
 {
-    char request[] = "HOSTTYPE\n";
-    u64 size;
-    return request_data(request, type, &size);
+    return ask(GS_BRIDGE_HOST_TYPE, NULL, NULL, 0, type, NULL);
 }
 
-int host_list(const char *directory, char **data)
+int host_list(const char *folder, char **data)
 {
-    char request[HOST_PATH_LIMIT + 16];
-    if (directory) {
-        if (strlen(directory) >= HOST_PATH_LIMIT || strchr(directory, '\n') ||
-            strchr(directory, '\r'))
-            return GS_ERR_BAD_NAME;
-        snprintf(request, sizeof(request), "BROWSE %s\n", directory);
-    } else {
-        strlcpy(request, "LIST\n", sizeof(request));
-    }
-    u64 size;
-    return request_data(request, data, &size);
-}
-
-int host_get(const char *directory, const char *name, const char *destination)
-{
-    if (!host_valid_name(name))
+    if (!good_path(folder))
         return GS_ERR_BAD_NAME;
-    char request[HOST_PATH_LIMIT + 16];
-    if (directory) {
-        if (strlen(directory) + strlen(name) + 1 >= HOST_PATH_LIMIT ||
-            strchr(directory, '\n') || strchr(directory, '\r'))
-            return GS_ERR_BAD_NAME;
-        snprintf(request, sizeof(request), "FETCH %s%s%s\n",
-                 directory, *directory ? "/" : "", name);
-    } else {
-        snprintf(request, sizeof(request), "GET %s\n", name);
-    }
+    return ask(GS_BRIDGE_FILES_LIST, folder, NULL, 0, data, NULL);
+}
+
+int host_get(const char *folder, const char *name, const char *destination)
+{
+    char path[HOST_PATH_LIMIT];
+    int err = join(path, folder, name);
+    if (err)
+        return err;
     struct gs_file_info info;
-    int err = gs_info(destination, &info);
+    err = gs_info(destination, &info);
     if (err != GS_ERR_NOT_FOUND)
         return err ? err : GS_ERR_EXISTS;
     char *data;
     u64 length;
-    err = request_data(request, &data, &length);
-    if (err)
+    if ((err = ask(GS_BRIDGE_FILES_GET, path, NULL, 0, &data, &length)) != GS_OK)
         return err;
 
     err = gs_create(destination, NULL);
@@ -182,73 +145,47 @@ int host_get(const char *directory, const char *name, const char *destination)
     return err;
 }
 
-/* "<count>\n" at the start of a clipboard answer; the rest is the text. */
-static int read_count(const char *data, u64 size, i64 *count, u64 *used)
+int host_put(const char *source, const char *folder, const char *name)
 {
-    i64 n = 0;
-    u64 i = 0;
-    for (; i < size && data[i] >= '0' && data[i] <= '9'; i++)
-        n = n * 10 + (data[i] - '0');
-    if (!i || n < 0)
-        return GS_ERR_IO;
-    if (used) {
-        if (i >= size || data[i] != '\n')
-            return GS_ERR_IO;
-        *used = i + 1;
-    } else if (i != size) {
-        return GS_ERR_IO;
-    }
-    *count = n;
-    return GS_OK;
-}
-
-int host_clip_get(i64 since, i64 *count, char **text, u64 *length)
-{
-    char request[40];
-    snprintf(request, sizeof(request), "CLIPGET %lld\n", (long long)since);
-    char *data;
-    u64 size, used;
-    int err = request_data(request, &data, &size);
+    char path[HOST_PATH_LIMIT];
+    int err = join(path, folder, name);
     if (err)
         return err;
-    err = read_count(data, size, count, &used);
-    *text = NULL;
-    *length = 0;
-    if (!err && *count != since) {
-        /* Move the text to the front, keeping the end 0. */
-        memmove(data, data + used, size - used + 1);
-        *text = data;
-        *length = size - used;
-        return GS_OK;
+    struct gs_file_info info;
+    if ((err = gs_info(source, &info)) != GS_OK)
+        return err;
+    if (info.flags & GS_FLAG_FOLDER)
+        return GS_ERR_IS_FOLDER;
+    if (info.size > HOST_FILE_LIMIT)
+        return GS_ERR_TOO_BIG;
+    int fd = gs_open(source, GS_OPEN_READ, NULL);
+    if (fd < 0)
+        return fd;
+    u8 *data = gs_new_memory(info.size + 1);
+    if (!data) {
+        gs_close(fd);
+        return GS_ERR_NO_MEMORY;
     }
+    u64 used = 0;
+    while (used < info.size) {
+        i64 n = gs_read(fd, data + used, info.size - used);
+        if (n <= 0) {
+            err = n < 0 ? (int)n : GS_ERR_IO;
+            break;
+        }
+        used += (u64)n;
+    }
+    gs_close(fd);
+    if (!err)
+        err = ask(GS_BRIDGE_FILES_PUT, path, data, info.size, NULL, NULL);
     gs_free_memory(data);
     return err;
 }
 
-int host_clip_put(const char *text, u64 length, i64 *count)
+int host_allow(int task)
 {
-    if (length > HOST_FILE_LIMIT)
-        return GS_ERR_TOO_BIG;
-    int err = (int)gs_exchange(GS_EXCHANGE_OPEN, NULL, 0);
-    if (err)
-        return err;
-    char request[40];
-    snprintf(request, sizeof(request), "CLIPPUT %llu\n", (unsigned long long)length);
-    err = host_transfer(GS_EXCHANGE_WRITE, request, strlen(request));
-    if (!err)
-        err = host_reply(NULL);
-    if (!err && length)
-        err = host_transfer(GS_EXCHANGE_WRITE, (void *)text, length);
-    u64 size = 0;
-    if (!err)
-        err = host_reply(&size);
-    char answer[24];
-    if (!err && size >= sizeof(answer))
-        err = GS_ERR_IO;
-    if (!err)
-        err = host_transfer(GS_EXCHANGE_READ, answer, size);
-    if (!err)
-        err = read_count(answer, size, count, NULL);
-    gs_exchange(GS_EXCHANGE_CLOSE, NULL, 0);
-    return err;
+    struct gs_bridge_request r = { GS_BRIDGE_ALLOW, 0, 0, 0, task };
+    struct gs_bridge_answer a;
+    int err = gs_bridge_ask(&r, GS_FOREVER, &a);
+    return err ? err : a.status;
 }

@@ -1,0 +1,633 @@
+// Writing ARM64 instructions, for the code maker (tinker/a64.c, written
+// again in Tinker). Each call adds one instruction (4 bytes) to a growing
+// list of code, building the instruction's bits itself: nothing is
+// assembled from text. The bits are the same as a64.c's, which
+// tinker/tests/a64_check.py checks against clang's own assembler.
+//
+// The state is one record, handed in and handed back (a = nop(a)).
+//
+// Registers are numbers 0 to 31. Number 31 means the stack pointer (sp)
+// in some instructions and the zero register (xzr) in others; each
+// function says which. Everything is 64-bit (X and D registers), except
+// the byte and 32-bit loads and stores.
+//
+// Labels are places in the code a branch can aim at before the place is
+// known: finish fills in every branch once all labels are placed.
+//
+// A mistake (an offset that doesn't fit, a label never placed) is the
+// compiler's own bug, not the programmer's: the first one is kept in
+// `error`, and the code is no good.
+
+export const fp = 29;           // the frame pointer, x29
+export const lr = 30;           // the link register, x30: where ret goes back to
+export const sp = 31;           // the stack pointer, where an instruction allows it
+export const xzr = 31;          // zero, where an instruction means that instead
+
+// A label not yet placed.
+const unplaced = -1;
+
+// Conditions, for bCond, csel and cset.
+export type Cond = "eq" | "ne" | "hs" | "lo" | "mi" | "pl" | "vs" | "vc" |
+                   "hi" | "ls" | "ge" | "lt" | "gt" | "le" | "al";
+
+// A branch to fill in when its label is placed: 26 bits (b, bl), 19 bits
+// (b.cond, cbz, cbnz) or adr's 21.
+type FixKind = "b26" | "b19" | "adr21";
+
+type Fixup = {
+    at: int;                    // the instruction to fill in
+    label: int;
+    kind: FixKind;
+};
+
+export type A64 = {
+    code: int[];                // the instructions so far, each 32 bits
+    labels: int[];              // each label's instruction number, or unplaced
+    fixups: Fixup[];
+    error: string;              // the first mistake, or ""
+};
+
+export function newA64(): A64 {
+    return { code: [], labels: [], fixups: [], error: "" };
+}
+
+function fail(a: A64, why: string): A64 {
+    if (a.error == "") {
+        a.error = why;
+    }
+    return a;
+}
+
+// Where the next instruction goes, counted in instructions (not bytes).
+export function here(a: A64): int {
+    return a.code.length;
+}
+
+// One instruction, as it is.
+export function word(a: A64, w: int): A64 {
+    a.code = [...a.code, w & 0xFFFFFFFF];
+    return a;
+}
+
+// Raw bytes in the code (text for adr to point at), padded to 4 bytes.
+export function addBytes(a: A64, data: bytes): A64 {
+    for (let i = 0; i < data.length; i += 4) {
+        let w = 0;
+        for (let j = 0; j < 4 && i + j < data.length; j++) {
+            w = w | data[i + j] << (j * 8);
+        }
+        a = word(a, w);
+    }
+    return a;
+}
+
+// The code as bytes, each instruction's lowest byte first, as it's stored.
+export function codeBytes(a: A64): bytes {
+    let out: bytes = [];
+    for (const w of a.code) {
+        out = [...out, w & 0xFF, w >>> 8 & 0xFF, w >>> 16 & 0xFF, w >>> 24 & 0xFF];
+    }
+    return out;
+}
+
+// ---- Labels ----
+
+// A new label, not yet placed.
+export function newLabel(a: A64): A64, int {
+    a.labels = [...a.labels, unplaced];
+    return a, a.labels.length - 1;
+}
+
+// The label is here.
+export function place(a: A64, label: int): A64 {
+    if (label < 0 || label >= a.labels.length) {
+        return fail(a, "no such label");
+    }
+    if (a.labels[label] != unplaced) {
+        a = fail(a, "a label placed twice");
+    }
+    a.labels[label] = a.code.length;
+    return a;
+}
+
+function toLabel(a: A64, w: int, label: int, kind: FixKind): A64 {
+    if (label < 0 || label >= a.labels.length) {
+        return fail(a, "no such label");
+    }
+    a.fixups = [...a.fixups, { at: a.code.length, label, kind }];
+    return word(a, w);          // filled in by finish
+}
+
+// Fills in every branch to a label. False on a mistake (see error).
+export function finish(a: A64): A64, bool {
+    for (const f of a.fixups) {
+        if (a.error != "") {
+            break;
+        }
+        let target = a.labels[f.label];
+        if (target == unplaced) {
+            a = fail(a, "a branch to a label that was never placed");
+            break;
+        }
+        let words = target - f.at;
+        if (f.kind == "b26") {
+            if (words < -(1 << 25) || words >= 1 << 25) {
+                a = fail(a, "a branch too far");
+            }
+            a.code[f.at] = a.code[f.at] | words & 0x3FFFFFF;
+        } else if (f.kind == "b19") {
+            if (words < -(1 << 18) || words >= 1 << 18) {
+                a = fail(a, "a conditional branch too far");
+            }
+            a.code[f.at] = a.code[f.at] | (words & 0x7FFFF) << 5;
+        } else {
+            let distance = words * 4;
+            if (distance < -(1 << 20) || distance >= 1 << 20) {
+                a = fail(a, "an address too far for adr");
+            }
+            let v = distance & 0x1FFFFF;
+            a.code[f.at] = a.code[f.at] | (v & 3) << 29 | (v >>> 2) << 5;
+        }
+    }
+    return a, a.error == "";
+}
+
+// ---- Checking registers and numbers ----
+
+// A register's 5 bits. Out of range is a mistake, and its low bits are used.
+function reg(a: A64, r: int): A64, int {
+    if (r < 0 || r > 31) {
+        a = fail(a, "a register out of range");
+    }
+    return a, r & 31;
+}
+
+// The conditions in the order of their 4 bits.
+const condOrder: Cond[] = ["eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc",
+                           "hi", "ls", "ge", "lt", "gt", "le", "al"];
+
+// A condition's 4 bits.
+export function condBits(c: Cond): int {
+    return condOrder.indexOf(c);
+}
+
+// An instruction with registers at bits 16, 5 and 0 (rm, rn, rd).
+function three(a: A64, op: int, rd: int, rn: int, rm: int): A64 {
+    let m = 0;
+    let n = 0;
+    let d = 0;
+    a, m = reg(a, rm);
+    a, n = reg(a, rn);
+    a, d = reg(a, rd);
+    return word(a, op | m << 16 | n << 5 | d);
+}
+
+// An instruction with registers at bits 5 and 0 (rn, rd).
+function two(a: A64, op: int, rd: int, rn: int): A64 {
+    let n = 0;
+    let d = 0;
+    a, n = reg(a, rn);
+    a, d = reg(a, rd);
+    return word(a, op | n << 5 | d);
+}
+
+// ---- Moving numbers ----
+
+function movWide(a: A64, op: int, rd: int, imm: int, shift: int): A64 {
+    if (shift != 0 && shift != 16 && shift != 32 && shift != 48) {
+        a = fail(a, "a move's shift must be 0, 16, 32 or 48");
+    }
+    let d = 0;
+    a, d = reg(a, rd);
+    return word(a, op | (shift >>> 4 & 3) << 21 | (imm & 0xFFFF) << 5 | d);
+}
+
+// rd = imm << shift (shift 0, 16, 32 or 48); movk keeps the other bits;
+// movn puts in the bits' opposite.
+export function movz(a: A64, rd: int, imm: int, shift: int): A64 {
+    return movWide(a, 0xD2800000, rd, imm, shift);
+}
+
+export function movk(a: A64, rd: int, imm: int, shift: int): A64 {
+    return movWide(a, 0xF2800000, rd, imm, shift);
+}
+
+export function movn(a: A64, rd: int, imm: int, shift: int): A64 {
+    return movWide(a, 0x92800000, rd, imm, shift);
+}
+
+// rd = any number, in 1 to 4 instructions.
+export function movImm(a: A64, rd: int, value: int): A64 {
+    let zeros = 0;
+    let ones = 0;
+    for (let i = 0; i < 4; i++) {
+        let part = value >>> (i * 16) & 0xFFFF;
+        if (part == 0) {
+            zeros += 1;
+        }
+        if (part == 0xFFFF) {
+            ones += 1;
+        }
+    }
+    // Mostly ones (a small negative number): start from all ones.
+    let inverted = ones > zeros;
+    let skip = inverted ? 0xFFFF : 0;
+    let first = true;
+    for (let i = 0; i < 4; i++) {
+        let part = value >>> (i * 16) & 0xFFFF;
+        if (part == skip) {
+            continue;
+        }
+        if (!first) {
+            a = movk(a, rd, part, i * 16);
+        } else if (inverted) {
+            a = movn(a, rd, ~part & 0xFFFF, i * 16);
+        } else {
+            a = movz(a, rd, part, i * 16);
+        }
+        first = false;
+    }
+    if (first) {                // 0, or all ones
+        a = inverted ? movn(a, rd, 0, 0) : movz(a, rd, 0, 0);
+    }
+    return a;
+}
+
+// rd = rm (xzr allowed, not sp).
+export function mov(a: A64, rd: int, rm: int): A64 {
+    return orr(a, rd, xzr, rm);
+}
+
+// rd = rn, to or from sp.
+export function movSp(a: A64, rd: int, rn: int): A64 {
+    return addImm(a, rd, rn, 0);
+}
+
+// ---- Sums. rd and rn may be sp in the Imm forms (not addsImm's or subsImm's rd) ----
+
+function addSubImm(a: A64, op: int, rd: int, rn: int, imm: int): A64 {
+    let shift = 0;
+    let value = imm & 0xFFFFFFFF;       // as a64.c's u32: below 0 is too big
+    if (value > 4095) {
+        if ((value & 4095) != 0 || value >>> 12 > 4095) {
+            a = fail(a, "a number too big for one add or sub");
+        }
+        value = value >>> 12;
+        shift = 1;
+    }
+    let n = 0;
+    let d = 0;
+    a, n = reg(a, rn);
+    a, d = reg(a, rd);
+    return word(a, op | shift << 22 | (value & 0xFFF) << 10 | n << 5 | d);
+}
+
+// imm is 0 to 4095, or a multiple of 4096 up to 4095 * 4096.
+export function addImm(a: A64, rd: int, rn: int, imm: int): A64 {
+    return addSubImm(a, 0x91000000, rd, rn, imm);
+}
+
+export function addsImm(a: A64, rd: int, rn: int, imm: int): A64 {
+    return addSubImm(a, 0xB1000000, rd, rn, imm);
+}
+
+export function subImm(a: A64, rd: int, rn: int, imm: int): A64 {
+    return addSubImm(a, 0xD1000000, rd, rn, imm);
+}
+
+export function subsImm(a: A64, rd: int, rn: int, imm: int): A64 {
+    return addSubImm(a, 0xF1000000, rd, rn, imm);
+}
+
+export function cmpImm(a: A64, rn: int, imm: int): A64 {
+    return subsImm(a, xzr, rn, imm);
+}
+
+// Register forms: 31 is xzr.
+export function add(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x8B000000, rd, rn, rm);
+}
+
+export function adds(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0xAB000000, rd, rn, rm);
+}
+
+export function sub(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0xCB000000, rd, rn, rm);
+}
+
+export function subs(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0xEB000000, rd, rn, rm);
+}
+
+export function cmp(a: A64, rn: int, rm: int): A64 {
+    return subs(a, xzr, rn, rm);
+}
+
+export function neg(a: A64, rd: int, rm: int): A64 {
+    return sub(a, rd, xzr, rm);
+}
+
+export function mul(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x9B007C00, rd, rn, rm);
+}
+
+// rd = ra - rn * rm
+export function msub(a: A64, rd: int, rn: int, rm: int, ra: int): A64 {
+    let r = 0;
+    a, r = reg(a, ra);
+    return three(a, 0x9B008000 | r << 10, rd, rn, rm);
+}
+
+export function sdiv(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x9AC00C00, rd, rn, rm);
+}
+
+// The top 64 bits of rn * rm, signed.
+export function smulh(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x9B407C00, rd, rn, rm);
+}
+
+export function udiv(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x9AC00800, rd, rn, rm);
+}
+
+// ---- Bits ----
+
+export function and(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x8A000000, rd, rn, rm);
+}
+
+export function orr(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0xAA000000, rd, rn, rm);
+}
+
+export function eor(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0xCA000000, rd, rn, rm);
+}
+
+export function mvn(a: A64, rd: int, rm: int): A64 {
+    return three(a, 0xAA200000, rd, xzr, rm);
+}
+
+// Shifts by a register.
+export function lsl(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x9AC02000, rd, rn, rm);
+}
+
+export function lsr(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x9AC02400, rd, rn, rm);
+}
+
+export function asr(a: A64, rd: int, rn: int, rm: int): A64 {
+    return three(a, 0x9AC02800, rd, rn, rm);
+}
+
+// ---- Choosing ----
+
+// rd = c ? rn : rm
+export function csel(a: A64, rd: int, rn: int, rm: int, c: Cond): A64 {
+    return three(a, 0x9A800000 | condBits(c) << 12, rd, rn, rm);
+}
+
+// rd = 1 if c, else 0.
+export function cset(a: A64, rd: int, c: Cond): A64 {
+    if (c == "al") {
+        a = fail(a, "cset needs a real condition");
+    }
+    // csinc rd, xzr, xzr, (not c)
+    let d = 0;
+    a, d = reg(a, rd);
+    return word(a, 0x9A9F07E0 | (condBits(c) ^ 1) << 12 | d);
+}
+
+// ---- Branches: to a label ----
+
+// b: always.
+export function branch(a: A64, label: int): A64 {
+    return toLabel(a, 0x14000000, label, "b26");
+}
+
+export function bl(a: A64, label: int): A64 {
+    return toLabel(a, 0x94000000, label, "b26");
+}
+
+export function bCond(a: A64, c: Cond, label: int): A64 {
+    return toLabel(a, 0x54000000 | condBits(c), label, "b19");
+}
+
+export function cbz(a: A64, rt: int, label: int): A64 {
+    let t = 0;
+    a, t = reg(a, rt);
+    return toLabel(a, 0xB4000000 | t, label, "b19");
+}
+
+export function cbnz(a: A64, rt: int, label: int): A64 {
+    let t = 0;
+    a, t = reg(a, rt);
+    return toLabel(a, 0xB5000000 | t, label, "b19");
+}
+
+// ... and to a register.
+export function br(a: A64, rn: int): A64 {
+    return two(a, 0xD61F0000, 0, rn);
+}
+
+export function blr(a: A64, rn: int): A64 {
+    return two(a, 0xD63F0000, 0, rn);
+}
+
+export function ret(a: A64): A64 {
+    return two(a, 0xD65F0000, 0, lr);
+}
+
+// ---- Memory. rn may be sp. Offsets in bytes ----
+
+// An offset scaled by the size: it must be a multiple of size.
+function memScaled(a: A64, op: int, rt: int, rn: int, off: int, size: int): A64 {
+    let scaled = off >>> sizeShift(size);
+    if (off < 0 || off % size != 0 || scaled > 4095) {
+        a = fail(a, "a load or store offset that doesn't fit");
+    }
+    let n = 0;
+    let t = 0;
+    a, n = reg(a, rn);
+    a, t = reg(a, rt);
+    return word(a, op | (scaled & 0xFFF) << 10 | n << 5 | t);
+}
+
+// How far to shift an offset to scale it by 1, 4 or 8.
+function sizeShift(size: int): int {
+    if (size == 8) {
+        return 3;
+    }
+    if (size == 4) {
+        return 2;
+    }
+    return 0;
+}
+
+function mem64(a: A64, scaled: int, unscaled: int, rt: int, rn: int, off: int): A64 {
+    if (off >= 0 && off % 8 == 0 && off >>> 3 <= 4095) {
+        return memScaled(a, scaled, rt, rn, off, 8);
+    }
+    if (off >= -256 && off < 256) {
+        let n = 0;
+        let t = 0;
+        a, n = reg(a, rn);
+        a, t = reg(a, rt);
+        return word(a, unscaled | (off & 0x1FF) << 12 | n << 5 | t);
+    }
+    return fail(a, "a load or store offset that doesn't fit");
+}
+
+// 64-bit, picking the right form.
+export function ldr(a: A64, rt: int, rn: int, off: int): A64 {
+    return mem64(a, 0xF9400000, 0xF8400000, rt, rn, off);
+}
+
+export function str(a: A64, rt: int, rn: int, off: int): A64 {
+    return mem64(a, 0xF9000000, 0xF8000000, rt, rn, off);
+}
+
+// 32-bit, zero-extended.
+export function ldrw(a: A64, rt: int, rn: int, off: int): A64 {
+    return memScaled(a, 0xB9400000, rt, rn, off, 4);
+}
+
+export function strw(a: A64, rt: int, rn: int, off: int): A64 {
+    return memScaled(a, 0xB9000000, rt, rn, off, 4);
+}
+
+// One byte, zero-extended.
+export function ldrb(a: A64, rt: int, rn: int, off: int): A64 {
+    return memScaled(a, 0x39400000, rt, rn, off, 1);
+}
+
+export function strb(a: A64, rt: int, rn: int, off: int): A64 {
+    return memScaled(a, 0x39000000, rt, rn, off, 1);
+}
+
+// Pairs, for saving registers: [rn + off].
+function pair(a: A64, op: int, rt: int, rt2: int, rn: int, off: int): A64 {
+    if (off % 8 != 0 || off < -512 || off > 504) {
+        a = fail(a, "a pair offset that doesn't fit");
+    }
+    let t2 = 0;
+    a, t2 = reg(a, rt2);
+    return three(a, op | (off >> 3 & 0x7F) << 15 | t2 << 10, rt, rn, 0);
+}
+
+export function stp(a: A64, rt: int, rt2: int, rn: int, off: int): A64 {
+    return pair(a, 0xA9000000, rt, rt2, rn, off);
+}
+
+export function ldp(a: A64, rt: int, rt2: int, rn: int, off: int): A64 {
+    return pair(a, 0xA9400000, rt, rt2, rn, off);
+}
+
+// rn += off, then store.
+export function stpPre(a: A64, rt: int, rt2: int, rn: int, off: int): A64 {
+    return pair(a, 0xA9800000, rt, rt2, rn, off);
+}
+
+// Load, then rn += off.
+export function ldpPost(a: A64, rt: int, rt2: int, rn: int, off: int): A64 {
+    return pair(a, 0xA8C00000, rt, rt2, rn, off);
+}
+
+// ---- Addresses ----
+
+// rd = the label's address.
+export function adr(a: A64, rd: int, label: int): A64 {
+    let d = 0;
+    a, d = reg(a, rd);
+    return toLabel(a, 0x10000000 | d, label, "adr21");
+}
+
+function adrForm(a: A64, op: int, rd: int, v: int): A64 {
+    if (v < -(1 << 20) || v >= 1 << 20) {
+        a = fail(a, "an address too far");
+    }
+    let b = v & 0x1FFFFF;
+    let d = 0;
+    a, d = reg(a, rd);
+    return word(a, op | (b & 3) << 29 | (b >>> 2) << 5 | d);
+}
+
+// rd = here + distance, in bytes.
+export function adrRaw(a: A64, rd: int, distance: int): A64 {
+    return adrForm(a, 0x10000000, rd, distance);
+}
+
+// rd = here's page + pages * 4096.
+export function adrpRaw(a: A64, rd: int, pages: int): A64 {
+    return adrForm(a, 0x90000000, rd, pages);
+}
+
+// ---- The system ----
+
+export function svc(a: A64, imm: int): A64 {
+    return word(a, 0xD4000001 | (imm & 0xFFFF) << 5);
+}
+
+export function nop(a: A64): A64 {
+    return word(a, 0xD503201F);
+}
+
+// ---- Decimals (D registers, 64-bit floats) ----
+
+export function fadd(a: A64, dd: int, dn: int, dm: int): A64 {
+    return three(a, 0x1E602800, dd, dn, dm);
+}
+
+export function fsub(a: A64, dd: int, dn: int, dm: int): A64 {
+    return three(a, 0x1E603800, dd, dn, dm);
+}
+
+export function fmul(a: A64, dd: int, dn: int, dm: int): A64 {
+    return three(a, 0x1E600800, dd, dn, dm);
+}
+
+export function fdiv(a: A64, dd: int, dn: int, dm: int): A64 {
+    return three(a, 0x1E601800, dd, dn, dm);
+}
+
+export function fneg(a: A64, dd: int, dn: int): A64 {
+    return two(a, 0x1E614000, dd, dn);
+}
+
+export function fmov(a: A64, dd: int, dn: int): A64 {
+    return two(a, 0x1E604000, dd, dn);
+}
+
+// The bits, unchanged.
+export function fmovFromX(a: A64, dd: int, xn: int): A64 {
+    return two(a, 0x9E670000, dd, xn);
+}
+
+export function fmovToX(a: A64, xd: int, dn: int): A64 {
+    return two(a, 0x9E660000, xd, dn);
+}
+
+// int to float.
+export function scvtf(a: A64, dd: int, xn: int): A64 {
+    return two(a, 0x9E620000, dd, xn);
+}
+
+// float to int, towards zero.
+export function fcvtzs(a: A64, xd: int, dn: int): A64 {
+    return two(a, 0x9E780000, xd, dn);
+}
+
+export function fcmp(a: A64, dn: int, dm: int): A64 {
+    return three(a, 0x1E602000, 0, dn, dm);
+}
+
+export function ldrD(a: A64, dt: int, rn: int, off: int): A64 {
+    return memScaled(a, 0xFD400000, dt, rn, off, 8);
+}
+
+export function strD(a: A64, dt: int, rn: int, off: int): A64 {
+    return memScaled(a, 0xFD000000, dt, rn, off, 8);
+}

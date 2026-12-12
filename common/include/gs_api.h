@@ -85,9 +85,6 @@ enum {
 #define GS_EXCHANGE_READ  1
 #define GS_EXCHANGE_WRITE 2
 #define GS_EXCHANGE_CLOSE 3
-#define GS_EXCHANGE_ALLOW 4   /* (task id): admin only. Lets that task use the
-                                 exchange until it ends, without admin on; how
-                                 Scout opens the host drive after the addo box */
 
 /* ---- Starting programs (GS_CALL_SPAWN) ----
  * GS_SPAWN_DESKTOP launches it in the GUI (the `open` command, the Finder

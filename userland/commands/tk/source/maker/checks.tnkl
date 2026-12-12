@@ -1,0 +1,258 @@
+// The code maker's checks. a64Checks writes every kind of instruction,
+// as tinker/tests/a64_list.c does with a64.c, and compares them with the
+// bytes a64_list wrote (a64_list.bin), which a64_check.py has checked
+// against clang's assembler. Then each mistake must be caught.
+
+import {
+    A64, sp, fp, lr, xzr, newA64, here, addBytes, codeBytes, newLabel, place, finish,
+    movz, movk, movn, movImm, mov, movSp, addImm, addsImm, subImm, subsImm, cmpImm,
+    add, adds, sub, subs, cmp, neg, mul, msub, sdiv, smulh, udiv,
+    and, orr, eor, mvn, lsl, lsr, asr, csel, cset,
+    branch, bl, bCond, cbz, cbnz, br, blr, ret,
+    ldr, str, ldrw, strw, ldrb, strb, stp, ldp, stpPre, ldpPost,
+    adr, adrRaw, svc, nop,
+    fadd, fsub, fmul, fdiv, fneg, fmov, fmovFromX, fmovToX, scvtf, fcvtzs, fcmp, ldrD, strD
+} from "maker/a64";
+
+// How many nops lie between the text and the far label.
+const farNops = 3000;
+
+// Every kind of instruction, in a64_list.c's order.
+function a64List(): A64 {
+    let a = newA64();
+    let back = 0;
+    let fwd = 0;
+    let far = 0;
+    let text = 0;
+    a, back = newLabel(a);
+    a, fwd = newLabel(a);
+    a, far = newLabel(a);
+    a, text = newLabel(a);
+    a = place(a, back);
+
+    // Moving numbers
+    a = movz(a, 0, 0x1234, 0);
+    a = movz(a, 5, 0xbeef, 48);
+    a = movk(a, 30, 0xffff, 16);
+    a = movn(a, 17, 7, 32);
+    a = movImm(a, 3, 0);
+    a = movImm(a, 3, 42);
+    a = movImm(a, 3, 0x10000);
+    a = movImm(a, 3, 0x123456789abcdef0);
+    a = movImm(a, 3, -1);
+    a = movImm(a, 3, -2);
+    a = movImm(a, 3, ~0xedcba987);          // 0xffffffff12345678
+    a = movImm(a, 3, 0x100000000);
+    a = mov(a, 1, 2);
+    a = mov(a, 1, xzr);
+    a = movSp(a, fp, sp);
+    a = movSp(a, sp, 9);
+
+    // Sums
+    a = addImm(a, 0, 1, 0);
+    a = addImm(a, sp, sp, 4095);
+    a = addImm(a, 2, 3, 4096);
+    a = subImm(a, sp, sp, 32);
+    a = addsImm(a, 4, 5, 1);
+    a = subsImm(a, 4, 5, 77);
+    a = cmpImm(a, 6, 100);
+    a = add(a, 0, 1, 2);
+    a = adds(a, 3, 4, 5);
+    a = sub(a, 28, 27, 26);
+    a = subs(a, 7, 8, 9);
+    a = cmp(a, 10, 11);
+    a = neg(a, 12, 13);
+    a = mul(a, 14, 15, 16);
+    a = msub(a, 0, 1, 2, 3);
+    a = sdiv(a, 17, 18, 19);
+    a = smulh(a, 2, 0, 1);
+    a = smulh(a, 28, 27, 26);
+    a = udiv(a, 20, 21, 22);
+
+    // Bits
+    a = and(a, 0, 1, 2);
+    a = orr(a, 3, 4, 5);
+    a = eor(a, 6, 7, 8);
+    a = mvn(a, 9, 10);
+    a = lsl(a, 0, 1, 2);
+    a = lsr(a, 0, 1, 2);
+    a = asr(a, 0, 1, 2);
+
+    // Choosing
+    a = csel(a, 0, 1, 2, "lt");
+    a = cset(a, 3, "eq");
+    a = cset(a, 3, "ge");
+    a = cset(a, 3, "hi");
+
+    // Branches
+    a = branch(a, back);
+    a = branch(a, fwd);
+    a = bl(a, back);
+    a = bl(a, far);
+    a = bCond(a, "ne", back);
+    a = bCond(a, "le", fwd);
+    a = cbz(a, 4, back);
+    a = cbnz(a, 5, fwd);
+    a = place(a, fwd);
+    a = br(a, 16);
+    a = blr(a, 17);
+    a = ret(a);
+
+    // Memory
+    a = ldr(a, 0, sp, 0);
+    a = ldr(a, 1, 2, 32760);
+    a = ldr(a, 1, fp, -8);
+    a = ldr(a, 1, 2, 12);
+    a = str(a, 3, sp, 16);
+    a = str(a, 3, fp, -256);
+    a = ldrw(a, 4, 5, 8);
+    a = strw(a, 4, 5, 16380);
+    a = ldrb(a, 6, 7, 0);
+    a = strb(a, 6, 7, 4095);
+    a = stp(a, 19, 20, sp, 16);
+    a = ldp(a, 19, 20, sp, -512);
+    a = stpPre(a, fp, lr, sp, -16);
+    a = ldpPost(a, fp, lr, sp, 16);
+
+    // Addresses
+    a = adr(a, 0, text);
+    a = adr(a, 1, back);
+    a = adrRaw(a, 2, 0);
+    a = adrRaw(a, 2, 4);
+    a = adrRaw(a, 2, -12);
+
+    // The system
+    a = svc(a, 0);
+    a = svc(a, 7);
+    a = nop(a);
+
+    // Decimals
+    a = fadd(a, 0, 1, 2);
+    a = fsub(a, 3, 4, 5);
+    a = fmul(a, 6, 7, 8);
+    a = fdiv(a, 29, 30, 31);
+    a = fneg(a, 1, 2);
+    a = fmov(a, 3, 4);
+    a = fmovFromX(a, 5, 6);
+    a = fmovToX(a, 7, 8);
+    a = scvtf(a, 9, 10);
+    a = fcvtzs(a, 11, 12);
+    a = fcmp(a, 13, 14);
+    a = ldrD(a, 0, sp, 8);
+    a = strD(a, 31, 3, 32760);
+
+    // Raw bytes, and a far label
+    a = place(a, text);
+    a = addBytes(a, bytes("Hello"));
+    for (let i = 0; i < farNops; i++) {
+        a = nop(a);
+    }
+    a = place(a, far);
+    a = ret(a);
+    return a;
+}
+
+// A64 with one mistake made in it; `which` picks the mistake, as
+// a64_list.c's MUST_FAIL lines do, in order. False once there are no more.
+function mistake(which: int): A64, bool {
+    let a = newA64();
+    let l = 0;
+    switch (which) {
+        case 0: { a = addImm(a, 0, 1, 4097); }
+        case 1: { a = ldr(a, 0, 1, 32768); }
+        case 2: { a = ldr(a, 0, 1, -257); }
+        case 3: { a = ldrw(a, 0, 1, 2); }
+        case 4: { a = stp(a, 0, 1, sp, 4); }
+        case 5: { a = stp(a, 0, 1, sp, 512); }
+        case 6: { a = movz(a, 0, 1, 8); }
+        case 7: { a = add(a, 32, 1, 2); }
+        case 8: { a = cset(a, 0, "al"); }
+        case 9: {
+            // never placed
+            a, l = newLabel(a);
+            a = branch(a, l);
+        }
+        case 10: {
+            a, l = newLabel(a);
+            a = place(a, l);
+            a = place(a, l);
+        }
+        case 11: { a = branch(a, 5); }      // no such label
+        case 12: {
+            // too far for cbz
+            a, l = newLabel(a);
+            a = place(a, l);
+            for (let i = 0; i < (1 << 18) + 1; i++) {
+                a = nop(a);
+            }
+            a = cbz(a, 0, l);
+        }
+        default: { return a, false; }
+    }
+    let ok = false;
+    a, ok = finish(a);
+    return a, true;
+}
+
+// The instruction writer's checks, against `expected`, the bytes
+// a64_list wrote: lines starting ok or FAIL, and how many failed.
+export function a64Checks(expected: bytes): string[], int {
+    let lines: string[] = [];
+    let failed = 0;
+    let a = a64List();
+    let ok = false;
+    a, ok = finish(a);
+    if (!ok) {
+        return [`FAIL: a64: ${a.error}`], 1;
+    }
+    let made = codeBytes(a);
+    let differ = -1;
+    for (let i = 0; i < made.length && i < expected.length && differ < 0; i++) {
+        if (made[i] != expected[i]) {
+            differ = i;
+        }
+    }
+    let count = here(a);
+    if (differ >= 0) {
+        let at = differ >>> 2;
+        lines = [...lines, `FAIL: a64: instruction ${at} differs: ${hexWord(made, at)}, a64_list ${hexWord(expected, at)}`];
+        failed += 1;
+    } else if (made.length != expected.length) {
+        lines = [...lines, `FAIL: a64: ${count} instructions, a64_list ${expected.length >>> 2}`];
+        failed += 1;
+    } else {
+        lines = [...lines, `ok: a64: ${count} instructions match a64_list's`];
+    }
+
+    let cases = 0;
+    let caught = 0;
+    let more = true;
+    while (more) {
+        let t = newA64();
+        t, more = mistake(cases);
+        if (!more) {
+            break;
+        }
+        if (t.error != "") {
+            caught += 1;
+        } else {
+            lines = [...lines, `FAIL: a64: mistake ${cases} not caught`];
+            failed += 1;
+        }
+        cases += 1;
+    }
+    if (caught == cases) {
+        lines = [...lines, `ok: a64: ${caught} of ${cases} mistakes caught`];
+    }
+    return lines, failed;
+}
+
+// The instruction at `at` in `b`, in hex, as written in memory order.
+function hexWord(b: bytes, at: int): string {
+    let digits = "0123456789abcdef";
+    let text = "";
+    for (let i = at * 4; i < at * 4 + 4 && i < b.length; i++) {
+        text = text + digits[b[i] >>> 4] + digits[b[i] & 15];
+    }
+    return text;
+}

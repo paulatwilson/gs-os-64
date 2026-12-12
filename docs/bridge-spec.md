@@ -1,6 +1,6 @@
 # GS/Bridge
 
-Designed and built 12 Dec 2026. Status: step 1 (the clipboard, text) written and builds with no warnings. The device tree fix is tested. The clipboard round trip still needs testing on the Mac (it needs the Mac helper and a QEMU with the second port).
+Designed and built 12 Dec 2026. Status: step 1 (the clipboard, text) built and tested by Paul in QEMU on the Mac, 12 Dec 2026: copy and paste both ways work. The device tree fix is tested on QEMU 8.2.
 
 ## Why
 
@@ -28,12 +28,12 @@ Copy and paste worked inside GS/OS (System/Scrap) but not with the Mac:
 ## How it fits together
 
 ```
- app (GS Edit, Beagle...)    Cut, Copy, Paste
+ app (GS Edit, Scout, exchange...)
    |  libgs scrap.c
  System/Scrap (as the person)            userland/system/scrapserver.c
    |  letterbox "bridge": CLIP_PUT, CLIP_GET
  GS/Bridge (as the system)               userland/system/bridge.c
-   |  libgs host_exchange.c: CLIPPUT, CLIPGET
+   |  CLIPPUT, CLIPGET, HOSTTYPE, BROWSE, FETCH, PUT
    |  GS_CALL_EXCHANGE: the second serial port
  kernel
    |
@@ -55,7 +55,14 @@ Added to `tools/host-exchange.m` (now linked with AppKit):
 
 `tools/exchange.py` doesn't know them yet and answers `ERR`, which GS/Bridge treats as "no Mac clipboard".
 
-## Not done yet
+## Step 2: Scout and the exchange command (12 Dec 2026)
 
-- **Scout and the `exchange` command still open the channel themselves**, taking turns with GS/Bridge one request at a time. Moving them onto GS/Bridge is next; then the kernel's `GS_EXCHANGE_ALLOW` can go.
-- `make paste` can go once this is tested.
+6. **The host's files need the same as before** (Paul's choice A, 12 Dec 2026): an admin, or a task an admin let in (addo, for Scout). GS/Bridge keeps the let-in list now, watching each task and forgetting it when it ends. Chosen over anyone logged in (any user could read and write the Mac home folder) and over admins only (Scout restarted as admin each time).
+
+- Only GS/Bridge talks to the host. The kernel lets only system programs use the channel, and `GS_EXCHANGE_ALLOW` is gone.
+- libgs `gs_bridge_ask` (`lib/bridge.c`) is the one way to ask GS/Bridge: the Scrap, Scout and `exchange` all use it. Big files: it waits as long as GS/Bridge runs.
+- `host_exchange.h` keeps its calls (`host_list`, `host_get`, `host_type`), now asking GS/Bridge, plus `host_put`, `host_allow` and `host_there`. Scout barely changed.
+- **Found (not asked):** `exchange list`, `get` and `put` used the folder Scout last opened, a hidden link between two programs. They now take Mac paths from the Mac home: `exchange list [folder]`, `exchange get <Mac path> [GS/OS path]`, `exchange put <GS/OS path> <Mac path>`.
+- `make paste` and `tools/paste.py` are gone.
+- While a big file goes, a paste waits up to 0.6 s for GS/Bridge, then uses the Scrap as it is.
+

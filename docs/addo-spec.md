@@ -91,13 +91,14 @@ There are no new system calls.
 Scout is the desktop, so reopening it as admin would make the whole
 desktop admin. Instead only the host part gets admin:
 
-- The host drive (`GS_CALL_EXCHANGE`) needs admin. When Scout's Local
+- The host drive needs admin. When Scout's Local
   Host says "not allowed", Scout runs `addo --reason "Scout wants to open
   the host computer." exchange allow <its task>` and waits.
-- `exchange allow <task>` (needs admin on) uses the new
-  `GS_EXCHANGE_ALLOW`: that one task may use the exchange until it ends,
-  without admin on. Task ids are never used again, so it can't pass to
-  another program.
+- `exchange allow <task>` (needs admin on) tells GS/Bridge to let that one
+  task use the host's files until it ends, without admin on. Task ids are
+  never used again, so it can't pass to another program. (12 Dec 2026:
+  GS/Bridge keeps this list now, not the kernel; the kernel's
+  `GS_EXCHANGE_ALLOW` is gone. docs/bridge-spec.md.)
 - Programs learn their own task id from `gs_user_info.task` (new).
 - After OK, Scout tries again. After Cancel, nothing happens.
 

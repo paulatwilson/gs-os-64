@@ -404,23 +404,41 @@ struct gs_scrap_answer {
 
 /* ---- GS/Bridge: the link to the host computer (docs/bridge-spec.md) ----
  * System/Startup/bridge owns the host channel and is the one way to the
- * host. For now it joins the Scrap to the host's clipboard, text only
- * (Paul's choices, 12 Dec 2026). The Scrap sends CLIP_PUT when a program
- * copies text (no answer is asked for) and CLIP_GET before a paste or a
- * look at what's there: the answer has the host's text in a share, read
- * only, if the host copied since; GS_ERR_NOT_FOUND if it hasn't; GS_OK
- * with no share if the host copied something that isn't text. */
-#define GS_BRIDGE_BOX      "bridge"
-#define GS_BRIDGE_MAGIC    0x47445242u       /* "BRDG" */
-#define GS_BRIDGE_CLIP_PUT 1                 /* share: the text, given read only */
-#define GS_BRIDGE_CLIP_GET 2
+ * host (Paul's choices, 12 Dec 2026). Ask it with gs_bridge_ask.
+ *
+ *   CLIP_PUT    a program copied: the text at offset/length in the share
+ *               goes to the host's clipboard. No answer needed.
+ *   CLIP_GET    the host's text in the answer's share if the host copied
+ *               since; GS_ERR_NOT_FOUND if not; GS_OK with no share if it
+ *               copied something that isn't text.
+ *   HOST_TYPE   "mac", "linux"... in the answer's share.
+ *   FILES_LIST  the share holds a folder (from the host's home; "" is the
+ *               home): its listing in the answer's share.
+ *   FILES_GET   the share holds a file's path: the file in the answer's.
+ *   FILES_PUT   the share holds a path, its 0, then at offset/length the
+ *               file. Won't write over a file.
+ *   ALLOW       let `task` use the host's files until it ends (admins
+ *               only: addo, for Scout).
+ * Files need an admin, or a task an admin let in. Shares in answers are
+ * given read only. `why` is the host's own words when it said no. */
+#define GS_BRIDGE_BOX        "bridge"
+#define GS_BRIDGE_MAGIC      0x47445242u     /* "BRDG" */
+#define GS_BRIDGE_CLIP_PUT   1
+#define GS_BRIDGE_CLIP_GET   2
+#define GS_BRIDGE_HOST_TYPE  3
+#define GS_BRIDGE_FILES_LIST 4
+#define GS_BRIDGE_FILES_GET  5
+#define GS_BRIDGE_FILES_PUT  6
+#define GS_BRIDGE_ALLOW      7
+#define GS_BRIDGE_WHY        128
 struct gs_bridge_letter {
     u32  magic;
     u32  op;                                 /* GS_BRIDGE_... */
     u32  serial;                             /* the answer carries it back */
-    i32  share;
-    u64  offset;                             /* where the text starts in the share */
-    u64  length;                             /* and its bytes */
+    i32  share;                              /* given to GS/Bridge read only */
+    u64  offset;                             /* the data in the share */
+    u64  length;
+    i32  task;                               /* ALLOW */
     char reply[GS_BOX_NAME];                 /* "" for no answer */
 };
 struct gs_bridge_answer {
@@ -428,10 +446,23 @@ struct gs_bridge_answer {
     u32  op;
     u32  serial;
     i32  status;
-    i32  share;                              /* CLIP_GET: the host's text, read only */
+    i32  share;
     u32  reserved;
-    u64  length;
+    u64  length;                             /* the bytes in the answer's share */
+    char why[GS_BRIDGE_WHY];
 };
+struct gs_bridge_request {
+    u32  op;
+    i32  share;                              /* 0 for none */
+    u64  offset, length;
+    i32  task;
+};
+/* Asks GS/Bridge. `answer` NULL: just tells it. `wait_ms` GS_FOREVER waits
+ * as long as GS/Bridge is running (big files take a while). Open the
+ * answer's share with gs_share_open and drop it when done.
+ * GS_ERR_NO_TASK: GS/Bridge isn't running (no host). */
+int  gs_bridge_ask(const struct gs_bridge_request *request, u64 wait_ms,
+                   struct gs_bridge_answer *answer);
 
 /* ---- Shares: memory programs can both see (see GS_CALL_SHARE in gs_api.h) ----
  * gs_share_make gives a share number and fills in where it is in your

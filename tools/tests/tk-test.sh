@@ -1,14 +1,18 @@
 #!/bin/sh
 # tk, Tinker's compiler written in Tinker, built for GS/OS (docs/tinker-spec.md,
 # "Tinker in Tinker"): its reader must read every Tinker file in the repo
-# exactly as the C reader does, and its checker check the checker's and
-# the run tests exactly as the C checker does.
+# exactly as the C reader does, its checker check the checker's and
+# the run tests exactly as the C checker does, and its code maker make
+# what gen.c and a64.c make.
 #   tools/tests/tk-test.sh
-# Runs tools/tests/tk-reader.sh and tk-checker.sh first (the same files,
-# on the Mac), then puts every file and what tkparse and tkcheck said
-# about it in tk-check, with the list, and starts GS/OS. Then in GS/Term:
+# Runs tools/tests/tk-reader.sh, tk-checker.sh and tk-maker.sh first (the
+# same files, on the Mac), then puts every file and what tkparse and
+# tkcheck said about it in tk-check, with the list, and starts GS/OS.
+# Then in GS/Term:
 #   tk check tk-check/list     an "ok" line for each file, and at the end
 #                              "0 of N files didn't match"
+#   tk a64 tk-check/a64_list   "ok: a64: 3099 instructions match a64_list's"
+#                              and "ok: a64: 13 of 13 mistakes caught"
 #   tk -deep 63                "63 levels: 0 errors" (the deepest allowed
 #                              fits the stack)
 #   tk -deep 100000            "100000 levels: 2 errors" and "this is nested
@@ -19,6 +23,7 @@ set -e
 cd "$(dirname "$0")/../.."
 tools/tests/tk-reader.sh
 tools/tests/tk-checker.sh
+tools/tests/tk-maker.sh
 OUT=build/tk-reader
 # Each file as GS/OS keeps it, without its ending; what's expected beside it.
 ALSO=$(grep "^$OUT/files/" "$OUT/list.txt" | while IFS='|' read -r source expected kind; do
@@ -78,5 +83,6 @@ for f in tinker/tests/check/*.tnkr tinker/tests/run/*.tnkr; do
 done >> "$OUT/gsos-list.txt"
 ALSO="$ALSO
 $CHECK_ALSO
+build/tk-maker/a64_list.bin|tk-check/a64_list|DAT
 $OUT/gsos-list.txt|tk-check/list|TXT"
 . "$(dirname "$0")/tinker-test.sh"

@@ -2,7 +2,7 @@
 // in Tinker"). So far it reads and checks types: it prints each mistake
 // in a file, and its tree or its types, exactly as the C reader and
 // checker do (tinker -tree in GS/OS, tkparse and tkcheck on the Mac), so
-// the two can be compared.
+// the two can be compared. The code maker is begun, in maker/.
 //
 //   tk [-lib] [-tree] FILE...   reads each file as a program (or a
 //                               library, with -lib); exits 1 if there
@@ -20,10 +20,14 @@
 //                               folder then each -lib folder; prints each
 //                               mistake, and with -types the type of every
 //                               name set; exits 1 if there was a mistake
+//   tk a64 FILE                 the instruction writer's checks: every
+//                               kind of instruction, compared with FILE,
+//                               the bytes tinker/tests/a64_list wrote
 
 import { readTinker, readReport } from "reader/reader";
 import { readerChecks, shortName } from "reader/checks";
 import { readSource, checkTinker, checkReport } from "checker/checker";
+import { a64Checks } from "maker/checks";
 
 let words = args();
 
@@ -78,6 +82,19 @@ while (first < words.length && words[first].startsWith("-")) {
 
 if (words.length == 2 && words[0] == "check") {
     let lines, failed = readerChecks(words[1]);
+    for (const line of lines) {
+        print(line);
+    }
+    exit(failed > 0 ? 1 : 0);
+}
+
+if (words.length == 2 && words[0] == "a64") {
+    let expected, err = readBytes(words[1]);
+    if (err != none) {
+        print(`${words[1]}: ${string(err)}`);
+        exit(2);
+    }
+    let lines, failed = a64Checks(expected);
     for (const line of lines) {
         print(line);
     }

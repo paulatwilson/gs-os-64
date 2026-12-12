@@ -17,6 +17,8 @@ export DIZIONE_DATA="$PWD/tiny-voca/weights/phonemizer"
 export PYTORCH_ENABLE_MPS_FALLBACK=1
 PY=venv-train/bin/python
 DEVICE=${DEVICE:-mps}
+# Half tiny-voca's 9000-frame batches: the full size ran the M1's GPU out of
+# memory at step 170. Lower it again (BATCH_FRAMES=3000) if that happens.
 VOICES="karen-savage:F2 simon-evers:M2"
 V=${V:-v2}   # a new name after a change to cutting, so old results stay apart
 CLIPS=data/clips-$V FEATURES=data/features-$V ANNOTATIONS=data/annotations-$V RUN=runs/test-$V
@@ -58,7 +60,8 @@ if [ ! -f $RUN/inference.pt ]; then
     fi
     $PY brit_run.py train --train $ANNOTATIONS/train.jsonl --validation $ANNOTATIONS/validation.jsonl \
         --output $RUN --config brit-config.json --device $DEVICE $START \
-        --steps 100000 --gan-start 100000 --teacher-final 0 --max-seconds 3600
+        --steps 100000 --gan-start 100000 --teacher-final 0 --max-seconds 3600 \
+        --batch-frames ${BATCH_FRAMES:-4500} --save-every 100
 fi
 
 for voice in karen-savage simon-evers; do
