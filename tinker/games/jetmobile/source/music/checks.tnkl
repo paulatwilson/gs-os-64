@@ -1,0 +1,32 @@
+// Checks for the music: notes read right, and every tune can be made.
+
+import { check } from "shared/checking";
+import { pitchOf, melody, chordOf } from "music/notes";
+import { theme, drivingTune, doorstepTune } from "music/tunes";
+
+export function musicChecks(): string[] {
+    let c4, e1 = pitchOf("C4");
+    let gs5, e2 = pitchOf("G#5");
+    let bb3, e3 = pitchOf("Bb3");
+    let out = [check(c4 == 60 && gs5 == 80 && bb3 == 58 && e1 == none && e2 == none && e3 == none,
+                     "note names read as MIDI's numbers")];
+    let bad, e4 = pitchOf("H2");
+    out = [...out, check(e4 != none, "a note that isn't one is an error")];
+    let notes, e5 = melody("E5:1 r:0.5 A5:0.5", 0, 1, 0);
+    out = [...out, check(e5 == none && notes.length == 2 && notes[1].at == 1.5, "a tune: notes, lengths and rests")];
+    let am, e6 = chordOf("Am");
+    out = [...out, check(e6 == none && am.root == 57 && am.steps[1] == 3, "chords by name")];
+    let t, te = theme();
+    let d, de = drivingTune();
+    let s, se = doorstepTune();
+    out = [...out, check(te == none && de == none && se == none, "every tune can be made")];
+    let fits = [t, d, s].every((song) => {
+        return song.parts.every((p) => {
+            return p.notes.every((n) => {
+                return n.at >= 0 && n.at + n.length <= song.beats && n.pitch >= 0 && n.pitch <= 127;
+            });
+        });
+    });
+    out = [...out, check(fits, "every note is inside its song")];
+    return out;
+}

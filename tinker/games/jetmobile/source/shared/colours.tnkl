@@ -1,0 +1,43 @@
+// Jetmobile's colours, 0xAARRGGBB: the cast's from their sheets
+// (tools/jetmobile/characters.py), the town's at dawn, and the
+// dashboard's green phosphor.
+
+// The cast's ink line and their warm flat colours.
+export const ink = 0xFF29283B;
+export const cream = 0xFFF7F2E7;
+export const milk = 0xFFFBFAF4;
+export const trim = 0xFFD0453C;
+export const navy = 0xFF34406A;
+export const gold = 0xFFF4C34E;
+export const goldDark = 0xFFC8932A;
+
+// Dawn over Cascadeville.
+export const skyTop = 0xFF2B2350;
+export const skyMiddle = 0xFFE0607A;
+export const skyLow = 0xFFFFB46A;
+export const sun = 0xFFFFE08A;
+export const hills = 0xFF4A3A5E;
+export const hillsNear = 0xFF3A2F4C;
+export const tarmac = 0xFF3D3A44;
+export const tarmacDark = 0xFF2F2C36;
+export const paint = 0xFFE8DFC8;
+export const pavement = 0xFF9C9488;
+export const kerb = 0xFF7D766C;
+export const lawn = 0xFF5E8B4A;
+export const lawnDark = 0xFF4A7238;
+export const hedge = 0xFF35592E;
+export const brick = 0xFFB4654E;
+export const brickDark = 0xFF8E4B3A;
+export const roof = 0xFF5B4A6E;
+export const windowLit = 0xFFFFD27A;
+export const muck = 0xFF6B4A2A;
+
+// The dashboard: riveted metal and green CRT screens.
+export const metal = 0xFF6E6A66;
+export const metalLight = 0xFF9A958F;
+export const metalDark = 0xFF46433F;
+export const screenBack = 0xFF0C1A10;
+export const phosphor = 0xFF5CFF7E;
+export const phosphorDim = 0xFF2E8A45;
+export const amber = 0xFFFFB13B;
+export const danger = 0xFFFF5A4A;

@@ -65,22 +65,7 @@ A project is a folder holding one program (TNKR) and any number of Tinkle files 
 
 ### The project folder (Paul's choices, 11 Dec 2026; not built yet)
 
-Every project has the same layout, tidy like a TypeScript project. File names are lowercase.
-
-```
-/Home/Documents/Tinker/Projects/space rocks/
-    project.info          the app's name, id, version, description, copyright, licences
-    source/
-        main.tnkr         the program starts here
-        ship/ship.tnkl    Tinkle files, in subfolders by job
-        scores.tnkl
-    assets/
-        icon.svg
-        licences/gsos64.txt
-    build/                made by the compiler, safe to delete
-        Space Rocks/      the finished app (package.info, Icon, Licences)
-    .project-settings/    hidden, kept by the Workshop (stop points)
-```
+Every project has the same layout, tidy like a TypeScript project. File names are lowercase. The layout, and how a project's code is written, are in `docs/tinker-best-practice.md` ("The project folder"), the one place they're kept (12 Dec 2026).
 
 ```
 # project.info

@@ -1,0 +1,151 @@
+// One morning's milk round: the orders, the milk on the float, the
+// score and the clock racing to 7 o'clock (docs/jetmobile-spec.md, "A
+// round" and "Scoring"). Each scene hands its results here.
+
+import { floor } from "Maths";
+import { RoundPlan } from "week/week";
+
+export const pintsACrate = 4;
+export const floatCrates = 8;           // what the Jetmobile holds
+export const startHour = 6;             // the round starts at 6:00
+export const roundMinutes = 60.0;       // and the town wakes at 7:00
+export const secondsAMinute = 5.0;      // real seconds for each minute of the round
+
+// Scoring.
+export const pointsABottle = 100;
+export const pointsCleanHouse = 500;    // a house done with nothing smashed
+export const pointsATip = 50;
+export const pointsAMinuteLeft = 20;
+
+// A house on the round, and what it still wants.
+export type Order = {
+    number: int;            // on its gate
+    pints: int;             // wanted today
+    left: int;              // still to put on the step
+    gold: bool;             // a gold top: worth double
+    tipped: bool;           // a coin under the empty bottle
+};
+
+// Where the road goes next.
+export type Leg = "house" | "dairy";
+
+export type Round = {
+    day: int;               // 0 Monday to 6 Sunday
+    plan: RoundPlan;
+    name: string;           // the milkman's, as typed
+    orders: Order[];
+    next: int;              // the house being done, or next
+    onFloat: int;           // pints on the Jetmobile
+    smashed: int;
+    score: int;
+    tips: int;
+    clean: int;             // houses done with nothing smashed
+    minutes: float;         // since 6:00
+};
+
+// A new round. rolls are random numbers from 0 to below 1, at least two
+// a house (main hands in Maths' random; the checks hand in their own).
+export function newRound(plan: RoundPlan, day: int, name: string, rolls: float[]): Round {
+    let orders: Order[] = [];
+    let number = 1;
+    for (let i = 0; i < plan.houses; i++) {
+        let a = rolls[(i * 2) % rolls.length];
+        let b = rolls[(i * 2 + 1) % rolls.length];
+        number += 1 + floor(a * 9);
+        let pints = plan.fewest + floor(b * (plan.most - plan.fewest + 1));
+        let gold = i >= plan.houses - plan.goldTops;
+        orders = [...orders, { number: number, pints: pints, left: pints, gold: gold, tipped: a > 0.55 }];
+    }
+    return { day: day, plan: plan, name: name, orders: orders, next: 0, onFloat: 0, smashed: 0, score: 0,
+             tips: 0, clean: 0, minutes: 0 };
+}
+
+// The round `seconds` later.
+export function roundTick(r: Round, seconds: float): Round {
+    return { ...r, minutes: r.minutes + seconds / secondsAMinute };
+}
+
+// The town is awake: the round is over.
+export function isLate(r: Round): bool {
+    return r.minutes >= roundMinutes;
+}
+
+// The clock, as the dashboard shows it: "6:05".
+export function clockWords(r: Round): string {
+    let m = floor(r.minutes);
+    let hour = startHour + floor(m / 60.0);
+    let minute = m % 60;
+    return `${hour}:${minute < 10 ? "0" : ""}${minute}`;
+}
+
+// Every house done.
+export function isFinished(r: Round): bool {
+    return r.next >= r.orders.length;
+}
+
+// Pints still wanted by the houses not yet done.
+export function stillWanted(r: Round): int {
+    let total = 0;
+    for (let i = r.next; i < r.orders.length; i++) {
+        total += r.orders[i].left;
+    }
+    return total;
+}
+
+// Crates loaded at the dairy.
+export function loaded(r: Round, crates: int): Round {
+    return { ...r, onFloat: r.onFloat + crates * pintsACrate };
+}
+
+// The most crates that still fit on the float.
+export function cratesRoom(r: Round): int {
+    return floor((floatCrates * pintsACrate - r.onFloat) / pintsACrate);
+}
+
+// A crash on the road smashed pints off the float.
+export function smashedOnFloat(r: Round, pints: int): Round {
+    let n = pints > r.onFloat ? r.onFloat : pints;
+    return { ...r, onFloat: r.onFloat - n, smashed: r.smashed + n };
+}
+
+// What a doorstep run hands back: pints put on the step, taken off the
+// float, smashed, and whether a tip was picked up.
+export type Doorwork = {
+    delivered: int;
+    taken: int;
+    smashed: int;
+    tip: bool;
+    done: bool;             // the house is finished
+};
+
+export function afterDoorstep(r: Round, w: Doorwork): Round {
+    let o = r.orders[r.next];
+    let worth = pointsABottle * (o.gold ? 2 : 1);
+    let order = { ...o, left: o.left - w.delivered };
+    let after = { ...r, orders: r.orders.with(r.next, order), onFloat: r.onFloat - w.taken,
+                  smashed: r.smashed + w.smashed, score: r.score + w.delivered * worth };
+    if (w.tip) {
+        after = { ...after, tips: after.tips + 1, score: after.score + pointsATip };
+    }
+    if (w.done) {
+        let clean = w.smashed == 0;
+        after = { ...after, next: after.next + 1, clean: after.clean + (clean ? 1 : 0),
+                  score: after.score + (clean ? pointsCleanHouse : 0) };
+    }
+    return after;
+}
+
+// Where the road goes next: to the next house, or back to the dairy
+// when the float's empty.
+export function nextLeg(r: Round): Leg {
+    if (r.onFloat > 0) {
+        return "house";
+    }
+    return "dairy";
+}
+
+// The bonus for minutes left before 7 o'clock.
+export function timeBonus(r: Round): int {
+    let left = floor(roundMinutes - r.minutes);
+    return left > 0 ? left * pointsAMinuteLeft : 0;
+}

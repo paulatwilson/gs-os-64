@@ -1,0 +1,41 @@
+// Checks for the milk round: orders, the clock and the score.
+
+import { check, fixedRolls } from "shared/checking";
+import { roundPlans } from "week/week";
+import { newRound, roundTick, isLate, clockWords, isFinished, stillWanted, loaded, cratesRoom, smashedOnFloat,
+         afterDoorstep, nextLeg, timeBonus, pintsACrate, floatCrates, secondsAMinute, pointsABottle,
+         pointsCleanHouse, roundMinutes } from "round/round";
+
+export function roundChecks(): string[] {
+    let plan = roundPlans()[0];
+    let r = newRound(plan, 0, "Colin", fixedRolls(20));
+    let out = [check(r.orders.length == plan.houses, "a round has its plan's houses")];
+    out = [...out, check(r.orders.every((o) => { return o.pints >= plan.fewest && o.pints <= plan.most; }),
+                         "each house wants between the fewest and most pints")];
+    out = [...out, check(r.orders[1].number > r.orders[0].number, "house numbers go up the street")];
+    out = [...out, check(clockWords(r) == "6:00", "the round starts at 6:00")];
+    let later = roundTick(r, 5 * secondsAMinute);
+    out = [...out, check(clockWords(later) == "6:05", "the clock moves on a minute every few seconds")];
+    out = [...out, check(!isLate(later) && isLate(roundTick(r, roundMinutes * secondsAMinute)),
+                         "the round is over at 7:00")];
+    let full = loaded(r, 2);
+    out = [...out, check(full.onFloat == 2 * pintsACrate, "a crate is four pints")];
+    out = [...out, check(cratesRoom(r) == floatCrates && cratesRoom(full) == floatCrates - 2,
+                         "only so many crates fit on the float")];
+    out = [...out, check(smashedOnFloat(full, 3).onFloat == 2 * pintsACrate - 3, "a crash smashes pints off the float")];
+    let wanted = r.orders[0].pints;
+    let done = afterDoorstep(full, { delivered: wanted, taken: wanted, smashed: 0, tip: false, done: true });
+    out = [...out, check(done.next == 1 && done.score == wanted * pointsABottle + pointsCleanHouse,
+                         "a house done clean scores its bottles and the bonus")];
+    let messy = afterDoorstep(full, { delivered: wanted, taken: wanted + 1, smashed: 1, tip: true, done: true });
+    out = [...out, check(messy.score == wanted * pointsABottle + 50 && messy.smashed == 1,
+                         "a smash loses the bonus; a tip adds to the score")];
+    out = [...out, check(stillWanted(done) == stillWanted(r) - wanted, "a house done wants no more")];
+    out = [...out, check(nextLeg(done) == "house" || done.onFloat == 0, "with milk left, on to the next house")];
+    out = [...out, check(nextLeg(r) == "dairy", "with no milk, back to the dairy")];
+    let all = afterDoorstep(done, { delivered: r.orders[1].pints, taken: r.orders[1].pints, smashed: 0, tip: false,
+                                    done: true });
+    out = [...out, check(isFinished(all), "the round is finished when every house is done")];
+    out = [...out, check(timeBonus(r) == 60 * 20 && timeBonus(roundTick(r, 9999)) == 0, "minutes to spare are a bonus")];
+    return out;
+}

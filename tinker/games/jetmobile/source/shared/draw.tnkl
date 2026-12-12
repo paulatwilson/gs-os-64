@@ -1,0 +1,136 @@
+// Drawing in the game's units (shared/screen), and the small sums every
+// job uses. Ink works in the window's points; these turn the game's
+// units into them, so no other file multiplies by pointsPerUnit.
+
+import { Canvas, rect, roundRect, circle, text, textWidth, newPath, moveTo, lineTo, close, fillPath,
+         stroke, capRound, joinRound, addEllipse, addRect, Gradient, fillGradient, spreadPad } from "Ink";
+import { floor, sin } from "Maths";
+import { pointsPerUnit } from "shared/screen";
+
+// ---- Shapes ----
+
+// A box, x and y its top left.
+export function box(c: Canvas, x: float, y: float, w: float, h: float, colour: int) {
+    rect(c, x * pointsPerUnit, y * pointsPerUnit, w * pointsPerUnit, h * pointsPerUnit, colour);
+}
+
+// A box with round corners, r units round.
+export function roundBox(c: Canvas, x: float, y: float, w: float, h: float, r: float, colour: int) {
+    roundRect(c, x * pointsPerUnit, y * pointsPerUnit, w * pointsPerUnit, h * pointsPerUnit,
+              r * pointsPerUnit, colour);
+}
+
+// A filled circle.
+export function dot(c: Canvas, x: float, y: float, r: float, colour: int) {
+    circle(c, x * pointsPerUnit, y * pointsPerUnit, r * pointsPerUnit, colour);
+}
+
+// A filled ellipse, rx across and ry down.
+export function blob(c: Canvas, x: float, y: float, rx: float, ry: float, colour: int) {
+    let p = newPath();
+    addEllipse(p, x * pointsPerUnit, y * pointsPerUnit, rx * pointsPerUnit, ry * pointsPerUnit);
+    fillPath(c, p, colour);
+}
+
+// A filled shape through points, [x0, y0, x1, y1, ...], closed.
+export function shape(c: Canvas, points: float[], colour: int) {
+    if (points.length < 6) {
+        return;
+    }
+    let p = newPath();
+    moveTo(p, points[0] * pointsPerUnit, points[1] * pointsPerUnit);
+    for (let i = 2; i + 1 < points.length; i += 2) {
+        lineTo(p, points[i] * pointsPerUnit, points[i + 1] * pointsPerUnit);
+    }
+    close(p);
+    fillPath(c, p, colour);
+}
+
+// A line w units wide with round ends, through points [x0, y0, x1, y1, ...].
+export function line(c: Canvas, points: float[], w: float, colour: int) {
+    if (points.length < 4) {
+        return;
+    }
+    let p = newPath();
+    moveTo(p, points[0] * pointsPerUnit, points[1] * pointsPerUnit);
+    for (let i = 2; i + 1 < points.length; i += 2) {
+        lineTo(p, points[i] * pointsPerUnit, points[i + 1] * pointsPerUnit);
+    }
+    let out = newPath();
+    stroke(out, p, w * pointsPerUnit, capRound, joinRound, 4);
+    fillPath(c, out, colour);
+}
+
+// ---- Words ----
+
+// Words with their baseline at y, starting at x; gives back their width.
+export function words(c: Canvas, x: float, y: float, s: string, font: string, size: float, colour: int): float {
+    return text(c, x * pointsPerUnit, y * pointsPerUnit, s, font, size * pointsPerUnit, colour) / pointsPerUnit;
+}
+
+// How wide words would be.
+export function wordsWide(s: string, font: string, size: float): float {
+    return textWidth(s, font, size * pointsPerUnit) / pointsPerUnit;
+}
+
+// Words centred on x.
+export function centred(c: Canvas, x: float, y: float, s: string, font: string, size: float, colour: int) {
+    let w = words(c, x - wordsWide(s, font, size) / 2, y, s, font, size, colour);
+}
+
+// Words centred on x with a dark shadow under them, to read over pictures.
+export function shadowed(c: Canvas, x: float, y: float, s: string, font: string, size: float, colour: int) {
+    centred(c, x + size * 0.08, y + size * 0.08, s, font, size, 0xC0000000);
+    centred(c, x, y, s, font, size, colour);
+}
+
+// ---- Sums ----
+
+// x kept between low and high.
+export function clamp(x: float, low: float, high: float): float {
+    return x < low ? low : (x > high ? high : x);
+}
+
+// From x towards target by at most step.
+export function towards(x: float, target: float, step: float): float {
+    if (x < target) {
+        return x + step > target ? target : x + step;
+    }
+    return x - step < target ? target : x - step;
+}
+
+// What's left of x after taking out whole ms (always 0 or more).
+export function wrap(x: float, m: float): float {
+    return x - floor(x / m) * m;
+}
+
+// Eased in and out, k from 0 to 1.
+export function ease(k: float): float {
+    let t = clamp(k, 0, 1);
+    return t * t * (3 - 2 * t);
+}
+
+// A colour with its opacity times opacity (0 to 1).
+export function faded(colour: int, opacity: float): int {
+    let alpha = floor(colour / 16777216);
+    let rgb = colour - alpha * 16777216;
+    return floor(alpha * clamp(opacity, 0, 1)) * 16777216 + rgb;
+}
+
+// Breathing between 0 and 1, once every `seconds`, as time goes on.
+export function pulse(now: float, seconds: float): float {
+    return 0.5 + 0.5 * sin(now * 6.283185307179586 / seconds);
+}
+
+// A box shaded from top to bottom through colours, spaced evenly.
+export function shaded(c: Canvas, x: float, y: float, w: float, h: float, colours: int[]) {
+    let p = newPath();
+    addRect(p, x * pointsPerUnit, y * pointsPerUnit, w * pointsPerUnit, h * pointsPerUnit);
+    let offsets: float[] = [];
+    for (let i = 0; i < colours.length; i++) {
+        offsets = [...offsets, colours.length > 1 ? float(i) / (colours.length - 1) : 0.0];
+    }
+    let g: Gradient = { radial: false, spread: spreadPad, a: 0, b: h * pointsPerUnit, c: -h * pointsPerUnit, d: 0,
+                        e: 0, f: y * pointsPerUnit, fx: 0, fy: 0, offsets: offsets, colours: colours };
+    fillGradient(c, p, [], g, 1);
+}

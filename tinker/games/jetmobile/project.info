@@ -1,0 +1,8 @@
+# Jetmobile: a Tinker project (docs/tinker-best-practice.md, "The project folder")
+name = Jetmobile
+id = 3b9e6c1fd47a2805
+version = 1.0.0
+description = The milk must get through
+copyright = Copyright © 2026 Paul Wilson
+licence 1 name = GS/OS 64 (PolyForm Noncommercial 1.0.0)
+licence 1 file = assets/licences/gsos64.txt

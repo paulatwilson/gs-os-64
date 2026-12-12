@@ -1,0 +1,143 @@
+// Jetmobile's music, written in Tinker (Paul, 11 Dec 2026): the title
+// theme (from tools/jetmobile/music.py, now written here), a tune for
+// driving and a tighter, bouncier one for the doorstep run.
+//
+//     try playMusic(try theme(), true);
+
+import { Note, Part, Song, drums, plainVoice } from "MusicShop";
+import { Beat, beatsABar, kick, snare, clap, hat, openHat, crash, note, melody, bassLine, arpeggio, stabs,
+         drumBars, fill } from "music/notes";
+
+// General MIDI's instruments.
+const squareLead = 80;
+const sawLead = 81;
+const synthBass = 38;
+const orchestraHit = 55;
+
+// Loudness, 0 to 1 (MIDI's velocity over 127).
+function loud(velocity: int): float {
+    return velocity / 127.0;
+}
+
+// The bass pumping in octaves, sixteenths.
+function pump(): float[][] {
+    let p: float[][] = [];
+    for (let k = 0; k < 16; k++) {
+        p = [...p, [k * 0.25, 0.25, k % 2 == 0 ? 0.0 : 12.0]];
+    }
+    return p;
+}
+const up: int[] = [0, 1, 2, 3, 4, 3, 2, 1];
+
+const groove: Beat[] = [{ drum: kick, hits: "x...x...x...x..." }, { drum: snare, hits: "....X.......X..." },
+                        { drum: hat, hits: "x.x.x.x.x.x.x.x." }];
+const claps: Beat[] = [...groove, { drum: clap, hits: "....x.......x..." }];
+const driving: Beat[] = [{ drum: kick, hits: "x...x...x...x.x." }, { drum: snare, hits: "....X.......X..." },
+                         { drum: clap, hits: "....x.......x..o" }, { drum: hat, hits: "xoxoxoxoxoxoxoxo" },
+                         { drum: openHat, hits: "..............x." }];
+
+const verse: string[] = ["Am", "F", "G", "Em", "Am", "F", "G", "E"];
+const chorus: string[] = ["F", "G", "Am", "Am", "F", "G", "E", "E"];
+
+const tune = "E5:1 A5:0.5 B5:0.5 C6:1 B5:0.5 A5:0.5 | C6:1.5 A5:0.5 F5:1 A5:1 | " +
+             "B5:1 D6:0.5 C6:0.5 B5:1 G5:1 | E5:2 G5:1 B5:1 | " +
+             "A5:1 C6:0.5 E6:0.5 D6:1 C6:0.5 B5:0.5 | C6:1 A5:1 F6:1 E6:1 | " +
+             "D6:1 B5:1 G5:1 B5:0.5 D6:0.5 | E6:2 G#5:1 B5:1";
+const high = "C6:0.5 F6:1 E6:0.5 F6:1 A6:1 | G6:1.5 F6:0.5 E6:1 D6:1 | " +
+             "E6:1 C6:1 A5:1 C6:0.5 E6:0.5 | A6:3 G6:0.5 E6:0.5 | " +
+             "F6:1 E6:0.5 C6:0.5 A5:1 C6:1 | D6:1 G6:1 F6:1 D6:1 | " +
+             "E6:1 G#6:1 B6:1 G#6:1 | E6:4";
+const harmony = "A5:0.5 C6:1 C6:0.5 C6:1 F6:1 | D6:1.5 D6:0.5 C6:1 B5:1 | " +
+                "C6:1 A5:1 E5:1 A5:0.5 C6:0.5 | E6:3 D6:0.5 C6:0.5 | " +
+                "C6:1 C6:0.5 A5:0.5 F5:1 A5:1 | B5:1 D6:1 D6:1 B5:1 | " +
+                "B5:1 E6:1 G#6:1 E6:1 | B5:4";
+
+function bar(n: int): float {
+    return n * beatsABar;
+}
+
+function song(tempo: float, bars: int, loopFrom: int, parts: Part[]): Song {
+    return { tempo: tempo, beats: bar(bars), loopFrom: bar(loopFrom), parts: parts, voice: plainVoice(), lines: [] };
+}
+
+// The title theme: 80s chiptune in A minor at 140, 32 bars. Bars 0 to 3
+// the bass alone, 4 to 11 the groove, 12 to 19 the tune, 20 to 27 higher
+// with a harmony, 28 to 31 the logo landing. Looped from bar 12.
+export function theme(): Song, error {
+    let lead: Note[] = [];
+    let arp: Note[] = [];
+    let bass: Note[] = [];
+    let saw: Note[] = [];
+    let hit: Note[] = [];
+    let kit: Note[] = [];
+    // 0-3: the bass alone, getting louder; hats; a snare roll.
+    let swell = [52, 64, 78, 92];
+    for (let i = 0; i < 4; i++) {
+        bass = [...bass, ...try bassLine(["Am"], pump(), bar(i), loud(swell[i]))];
+    }
+    kit = [...kit, ...drumBars([{ drum: hat, hits: "x.x.x.x.x.x.x.x." }], 2, bar(2), loud(70)), ...fill(bar(3), false, 1)];
+    // 4-11: the groove, no tune.
+    kit = [...kit, note(bar(4), crash, 1, loud(100)), ...drumBars(groove, 4, bar(4), loud(92)),
+           ...drumBars(claps, 4, bar(8), loud(92)), ...fill(bar(11), true, loud(100))];
+    bass = [...bass, ...try bassLine(verse, pump(), bar(4), loud(96))];
+    arp = [...arp, ...try arpeggio(verse, up, bar(4), loud(54))];
+    // 12-19: the tune.
+    kit = [...kit, note(bar(12), crash, 1, loud(110)), ...drumBars(claps, 8, bar(12), loud(100)),
+           ...fill(bar(19), false, 1), ...drumBars([{ drum: clap, hits: "........x.x.xxxx" }], 1, bar(19), loud(96))];
+    bass = [...bass, ...try bassLine(verse, pump(), bar(12), loud(96))];
+    arp = [...arp, ...try arpeggio(verse, up, bar(12), loud(48))];
+    lead = [...lead, ...try melody(tune, bar(12), loud(100), 0)];
+    // 20-27: higher, with a harmony, the drums driving.
+    kit = [...kit, note(bar(20), crash, 1, loud(110)), ...drumBars(driving, 8, bar(20), loud(100)),
+           ...fill(bar(27), true, loud(100))];
+    bass = [...bass, ...try bassLine(chorus, pump(), bar(20), loud(96))];
+    arp = [...arp, ...try arpeggio(chorus, up, bar(20), loud(48))];
+    lead = [...lead, ...try melody(high, bar(20), loud(104), 0)];
+    saw = [...saw, ...try melody(harmony, bar(20), loud(62), 0)];
+    // 28-31: the logo lands.
+    hit = [...hit, ...try stabs("Am", [0], bar(28), 1.5, loud(120)), ...try stabs("Am", [3], bar(30), 2, 1)];
+    kit = [...kit, note(bar(28), crash, 2, 1), note(bar(28), kick, 0.25, 1), ...drumBars(claps, 2, bar(29), loud(100)),
+           note(bar(31), clap, 0.25, loud(120)), note(bar(30) + 3, crash, 2, 1), note(bar(30) + 3, kick, 0.25, 1)];
+    lead = [...lead, ...try melody("E6:0.5 r:0.5 E6:0.5 G6:0.5 A6:2 | A6:4 | A6:4", bar(28), loud(110), 0)];
+    bass = [...bass, ...try bassLine(["Am", "Am", "Am"], pump(), bar(28), loud(88)), note(bar(30) + 3, 33, 1, loud(110))];
+    arp = [...arp, ...try arpeggio(["Am", "F", "Am"], up, bar(28), loud(44))];
+    return song(140, 32, 12, [{ instrument: squareLead, notes: lead }, { instrument: squareLead, notes: arp },
+                              { instrument: synthBass, notes: bass }, { instrument: sawLead, notes: saw },
+                              { instrument: orchestraHit, notes: hit }, { instrument: drums, notes: kit }]), none;
+}
+
+// Driving: the chorus's chords at 150, the bass pumping, a riff that
+// keeps coming round. 8 bars, looped whole.
+export function drivingTune(): Song, error {
+    let riff = "A5:0.5 A5:0.5 C6:0.5 A5:0.5 D6:0.5 C6:0.5 A5:1 | G5:0.5 G5:0.5 B5:0.5 G5:0.5 D6:1 B5:1 | " +
+               "A5:0.5 A5:0.5 C6:0.5 E6:0.5 D6:0.5 C6:0.5 A5:1 | G#5:1 B5:1 E6:2";
+    let chords = ["Am", "G", "Am", "E", "Am", "G", "F", "E"];
+    let lead = [...try melody(riff, 0, loud(92), 0), ...try melody(riff, bar(4), loud(96), 12)];
+    return song(150, 8, 0, [{ instrument: squareLead, notes: lead },
+                            { instrument: squareLead, notes: try arpeggio(chords, up, 0, loud(40)) },
+                            { instrument: synthBass, notes: try bassLine(chords, pump(), 0, loud(96)) },
+                            { instrument: drums, notes: [...drumBars(driving, 7, 0, loud(96)),
+                                                         ...drumBars(groove, 1, bar(7), loud(96)),
+                                                         ...fill(bar(7), true, loud(100))] }]), none;
+}
+
+// The doorstep run: bouncier, at 160, the bass on the off-beats and a
+// staccato lead. 8 bars, looped whole.
+export function doorstepTune(): Song, error {
+    let bounce: float[][] = [];
+    for (let k = 0; k < 8; k++) {
+        bounce = [...bounce, [k * 0.5 + 0.0, 0.25, 0.0], [k * 0.5 + 0.25, 0.2, k % 2 == 0 ? 12.0 : 7.0]];
+    }
+    let hop = "E5:0.25 r:0.25 E5:0.25 r:0.25 G5:0.5 E5:0.5 A5:0.5 r:0.5 G5:0.5 E5:0.5 | " +
+              "D5:0.25 r:0.25 D5:0.25 r:0.25 F5:0.5 D5:0.5 G5:1 r:1 | " +
+              "E5:0.25 r:0.25 E5:0.25 r:0.25 G5:0.5 E5:0.5 C6:0.5 r:0.5 B5:0.5 A5:0.5 | " +
+              "G5:0.5 A5:0.5 G5:0.5 E5:0.5 D5:1 r:1";
+    let chords = ["C", "G", "C", "G", "Am", "F", "G", "G"];
+    let skip: Beat[] = [{ drum: kick, hits: "x.....x.x......." }, { drum: snare, hits: "....x.......x..." },
+                        { drum: hat, hits: "x.xxx.xxx.xxx.xx" }];
+    return song(160, 8, 0, [{ instrument: squareLead, notes: [...try melody(hop, 0, loud(90), 0),
+                                                              ...try melody(hop, bar(4), loud(90), 0)] },
+                            { instrument: synthBass, notes: try bassLine(chords, bounce, 0, loud(92)) },
+                            { instrument: drums, notes: [...drumBars(skip, 7, 0, loud(92)),
+                                                         ...fill(bar(7), false, 1)] }]), none;
+}

@@ -1,0 +1,58 @@
+// Checks for driving: speed, the load, the jet and the traffic.
+
+import { check } from "shared/checking";
+import { Keys, noKeys } from "shared/keys";
+import { roundPlans } from "week/week";
+import { Road, Car, newRoad, roadStep, crashSmash, isPast, jetLength } from "road/road";
+
+const quiet: float[] = [0.5, 0.5, 0.99, 0.5];       // rolls that bring no traffic close
+
+// The road after holding keys for `seconds`, a frame at a time.
+function held(r: Road, keys: Keys, seconds: float): Road {
+    let d = r;
+    for (let t = 0.0; t < seconds; t += 0.02) {
+        d = roadStep(d, keys, 0.02, quiet);
+    }
+    return d;
+}
+
+function empty(load: int): Road {
+    let r = newRoad("house", "NO.3", 2000, load, roundPlans()[0]);
+    return { ...r, traffic: 0 };
+}
+
+export function roadChecks(): string[] {
+    let right = { ...noKeys(), right: true };
+    let boost = { ...noKeys(), space: true };
+    let light = held(empty(0), right, 1);
+    let heavy = held(empty(30), right, 1);
+    let out = [check(light.speed > heavy.speed, "a heavy float is slower to speed up")];
+    let stopLight = held({ ...light, speed: 100 }, { ...noKeys(), left: true }, 0.3);
+    let stopHeavy = held({ ...heavy, speed: 100 }, { ...noKeys(), left: true }, 0.3);
+    out = [...out, check(stopLight.speed < stopHeavy.speed, "a heavy float is slower to stop")];
+    let boosted = held(empty(0), boost, 1);
+    out = [...out, check(boosted.speed > light.speed && boosted.heat > 0, "the jet boost is quicker, and heats up")];
+    let hot = held(empty(0), boost, 3);
+    out = [...out, check(hot.splutter > 0 && !hot.boosting, "overheat it and it splutters, with no boost")];
+    out = [...out, check(crashSmash(0) == 0 && crashSmash(2) == 1 && crashSmash(30) > crashSmash(4),
+                         "a crash smashes more, the more you carry")];
+    let parked: Car = { kind: "car", lane: 2, at: 30.0, speed: 0.0, paint: 0 };
+    let ahead = { ...empty(10), cars: [parked] };
+    let crashed = roadStep(ahead, noKeys(), 0.02, quiet);
+    out = [...out, check(crashed.spin > 0 && crashed.load < 10 && crashed.cars.length == 0,
+                         "running into a car spins you and smashes bottles")];
+    let otherLane = { ...ahead, laneWant: 0, lane: 0.0 };
+    out = [...out, check(roadStep(otherLane, noKeys(), 0.02, quiet).spin <= 0, "a car in another lane is missed")];
+    let up = roadStep(empty(0), { ...noKeys(), upTap: true }, 0.02, quiet);
+    out = [...out, check(up.laneWant == 1, "Up changes lane")];
+    let atHouse = { ...empty(0), at: 1990.0, speed: 5.0 };
+    let pulledIn = roadStep(roadStep(atHouse, { ...noKeys(), downTap: true }, 0.02, quiet), noKeys(), 0.3, quiet);
+    out = [...out, check(pulledIn.arrived, "pulled into the lay-by and stopped: arrived")];
+    let tooFar = { ...empty(0), at: 2100.0 };
+    out = [...out, check(isPast(tooFar) && !roadStep(tooFar, { ...noKeys(), downTap: true }, 0.02, quiet).arrived,
+                         "past the lay-by, you can't pull in")];
+    let back = held({ ...tooFar, speed: 0.0 }, { ...noKeys(), left: true }, 1);
+    out = [...out, check(back.speed < 0 && back.at < tooFar.at, "holding Left when stopped reverses")];
+    out = [...out, check(jetLength > 0, "the Jetmobile has a length")];
+    return out;
+}

@@ -1,0 +1,47 @@
+// The dairy: Dave shows the orders, and you choose how many crates to
+// load. The big decision (docs/jetmobile-spec.md, "Loading"): too few,
+// and you drive back for more; too many, and the Jetmobile is slow to
+// boost, slow to stop, and a crash smashes more.
+//
+// Space hits the road; so does S, as it did on the Apple II.
+
+import { Keys } from "shared/keys";
+import { Round, pintsACrate, stillWanted, cratesRoom } from "round/round";
+
+export type Dairy = {
+    crates: int;            // to load now
+    most: int;              // what still fits on the float
+    wanted: int;            // pints the houses still want
+    onFloat: int;           // already on the float
+    leaving: bool;
+    since: float;           // seconds at the dairy
+};
+
+// Crates enough for what's wanted, as a start.
+export function newDairy(r: Round): Dairy {
+    let short = stillWanted(r) - r.onFloat;
+    let crates = short > 0 ? (short + pintsACrate - 1) / pintsACrate : 0.0;
+    let most = cratesRoom(r);
+    let start = int(crates) > most ? most : int(crates);
+    return { crates: start, most: most, wanted: stillWanted(r), onFloat: r.onFloat, leaving: false, since: 0 };
+}
+
+// The dairy `seconds` later.
+export function dairyStep(d: Dairy, keys: Keys, seconds: float): Dairy {
+    let s = { ...d, since: d.since + seconds };
+    if (keys.leftTap && s.crates > 0) {
+        s.crates -= 1;
+    }
+    if (keys.rightTap && s.crates < s.most) {
+        s.crates += 1;
+    }
+    if ((keys.spaceTap || keys.downTap) && s.onFloat + s.crates * pintsACrate > 0) {
+        s.leaving = true;
+    }
+    return s;
+}
+
+// The pints there'll be on the float.
+export function loading(d: Dairy): int {
+    return d.onFloat + d.crates * pintsACrate;
+}

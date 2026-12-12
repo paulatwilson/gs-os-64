@@ -1,0 +1,125 @@
+// The title screen: big, loud, 80s (docs/jetmobile-spec.md, "The title
+// screen"). An atomic-age dawn over Cascadeville, the grid road racing
+// to the horizon, JETMOBILE in chrome landing with a flash, the
+// Jetmobile roaring past on full boost, and PRESS SPACE.
+
+import { Canvas, newPath, addText, fillPath, Gradient, fillGradient, spreadPad } from "Ink";
+import { sin } from "Maths";
+import { box, roundBox, dot, shape, line, shaded, words, wordsWide, centred, shadowed, faded, pulse, wrap, ease,
+         clamp } from "shared/draw";
+import { unitsWide, unitsHigh, pointsPerUnit, plainFont, monoFont } from "shared/screen";
+import { skyTop, skyMiddle, skyLow, sun, hills, hillsNear, ink, cream, milk, trim, gold } from "shared/colours";
+import { Art, drawPic } from "art/art";
+
+const horizon = 118.0;
+const logoWords = "JETMOBILE";
+const logoSize = 46.0;
+const logoY = 64.0;                 // its baseline
+const landing = 0.9;                // seconds for the logo to drop in
+const flashFor = 0.5;
+const passEvery = 6.0;              // seconds between the Jetmobile's passes
+const grid = 0xFFFF4FD8;
+const colinsLine = "I'M GETTIN' THE MILK DELIVERED, BITCHES!";   // Paul's line, 9 Dec 2026
+const night = 0xFF1A1030;
+
+// The road to the horizon, its lines racing towards you.
+function gridRoad(c: Canvas, now: float) {
+    shaded(c, 0, horizon, unitsWide, unitsHigh - horizon, [night, 0xFF2A1240]);
+    let middle = unitsWide / 2;
+    for (let i = -8; i <= 8; i++) {
+        line(c, [middle + i * 4, horizon, middle + i * 46, unitsHigh], 0.5, faded(grid, 0.7));
+    }
+    let k = wrap(now * 0.8, 1);
+    for (let j = 0; j < 9; j++) {
+        let t = (j + k) / 9;
+        let y = horizon + (unitsHigh - horizon) * t * t;
+        line(c, [0, y, unitsWide, y], 0.5, faded(grid, 0.25 + 0.6 * t));
+    }
+}
+
+// The sun, with the 80s bands cut across its bottom half.
+function bandedSun(c: Canvas) {
+    dot(c, 160, horizon - 6, 38, faded(sun, 0.25));
+    dot(c, 160, horizon - 6, 32, sun);
+    dot(c, 160, horizon - 6, 26, 0xFFFFC46A);
+    for (let i = 0; i < 6; i++) {
+        let y = horizon - 22 + i * 4.2;
+        box(c, 120, y, 80, 0.6 + i * 0.35, skyLow);
+    }
+}
+
+// Cascadeville on the skyline: the water tower and the dairy's giant bottle.
+function skyline(c: Canvas) {
+    let far: float[] = [0, horizon];
+    for (let x = 0.0; x <= unitsWide; x += 10) {
+        far = [...far, x, horizon - 10 - 6 * sin(x / 31) - 3 * sin(x / 13)];
+    }
+    shape(c, [...far, unitsWide, horizon], hills);
+    line(c, [36, horizon, 40, horizon - 30], 1.2, hillsNear);
+    line(c, [56, horizon, 52, horizon - 30], 1.2, hillsNear);
+    roundBox(c, 32, horizon - 46, 28, 18, 4, hillsNear);
+    words(c, 34.5, horizon - 38, "HYPER DAIRY", plainFont, 3.2, faded(grid, 0.9));
+    words(c, 39, horizon - 33, "SUCKS", plainFont, 3.6, faded(grid, 0.9));
+    box(c, 250, horizon - 22, 40, 22, hillsNear);
+    roundBox(c, 262, horizon - 52, 16, 32, 6, hillsNear);
+    box(c, 265, horizon - 58, 10, 7, hillsNear);
+}
+
+// JETMOBILE in chrome, with a dark edge, `drop` units above where it lands.
+function logo(c: Canvas, drop: float) {
+    let wide = wordsWide(logoWords, plainFont, logoSize);
+    let x = (unitsWide - wide) / 2;
+    let y = logoY - drop;
+    let shade = newPath();
+    let w1 = addText(shade, (x + 1.6) * pointsPerUnit, (y + 2) * pointsPerUnit, logoWords, plainFont,
+                     logoSize * pointsPerUnit, 1);
+    fillPath(c, shade, ink);
+    let chrome = newPath();
+    let w2 = addText(chrome, x * pointsPerUnit, y * pointsPerUnit, logoWords, plainFont, logoSize * pointsPerUnit, 1);
+    let top = (y - logoSize * 0.75) * pointsPerUnit;
+    let high = logoSize * 0.8 * pointsPerUnit;
+    let g: Gradient = { radial: false, spread: spreadPad, a: 0, b: high, c: -high, d: 0, e: 0, f: top, fx: 0, fy: 0,
+                        offsets: [0, 0.45, 0.5, 0.75, 1],
+                        colours: [0xFFFFFFFF, 0xFFB8C4D8, 0xFF5A6478, 0xFFD6DEEA, 0xFFFFFFFF] };
+    fillGradient(c, chrome, [], g, 1);
+    // The flame trail off the J.
+    shape(c, [x - 4, y - 18, x - 40, y - 14, x - 22, y - 12, x - 52, y - 8, x - 20, y - 6, x - 4, y - 4],
+          faded(0xFFFF7A2A, 0.9));
+    shape(c, [x - 4, y - 15, x - 26, y - 12, x - 14, y - 10, x - 30, y - 8, x - 4, y - 7], gold);
+}
+
+// The ribbon under the logo.
+function ribbon(c: Canvas) {
+    shape(c, [74, 72, 246, 72, 240, 79, 246, 86, 74, 86, 80, 79], trim);
+    centred(c, 160, 82, "THE MILK MUST GET THROUGH", plainFont, 7, milk);
+}
+
+export function drawTitle(c: Canvas, art: Art, now: float) {
+    shaded(c, 0, 0, unitsWide, horizon, [skyTop, 0xFF7A3A78, skyMiddle, skyLow]);
+    bandedSun(c);
+    skyline(c);
+    gridRoad(c, now);
+    // The Jetmobile roars past on full boost now and then.
+    let pass = wrap(now, passEvery);
+    if (pass < 2.2) {
+        let x = -80 + pass * 230;
+        drawPic(c, art.jetBoost, x, 168, 34, 1);
+        if (pass > 0.5 && pass < 2.0) {
+            roundBox(c, x - 4, 124, 112, 12, 4, ink);
+            roundBox(c, x - 3, 125, 110, 10, 3.5, cream);
+            words(c, x + 1, 132.5, colinsLine, plainFont, 4.6, trim);
+        }
+    }
+    let k = ease(now / landing);
+    logo(c, (1 - k) * 90);
+    if (now > landing * 0.6) {
+        ribbon(c);
+    }
+    if (now > landing && now < landing + flashFor) {
+        box(c, 0, 0, unitsWide, unitsHigh, faded(0xFFFFFFFF, 1 - (now - landing) / flashFor));
+    }
+    if (now > landing + flashFor) {
+        shadowed(c, 160, 108, "PRESS SPACE", plainFont, 9, faded(cream, 0.35 + 0.65 * pulse(now, 1.2)));
+    }
+    centred(c, 160, 195, "For my homie Colin, from Nibble.", plainFont, 5, faded(cream, 0.8));
+}

@@ -1,0 +1,181 @@
+// Writing music in Tinker, the way tools/jetmobile/music.py wrote it, so
+// a tune reads as it did: notes by name and length ("E5:1 A5:0.5 | r:1",
+// r for a rest), chords by name ("Am", "F#", "G7"), and drums as a grid,
+// 16 steps a bar ("x...x...", x a hit, X loud, o soft). Each gives back
+// Music Shop's notes for one part, from the beat it's handed. 4 beats a bar.
+
+import { Note } from "MusicShop";
+import { floor } from "Maths";
+
+export const beatsABar = 4.0;
+const breath = 0.02;                // beats left between notes, so repeats are heard
+const stepsABar = 16;
+
+// General MIDI's drums.
+export const kick = 36;
+export const snare = 38;
+export const clap = 39;
+export const lowTom = 41;
+export const hat = 42;
+export const midTom = 45;
+export const openHat = 46;
+export const highTom = 48;
+export const crash = 49;
+
+export function note(at: float, pitch: int, length: float, loudness: float): Note {
+    return { at: at, pitch: pitch, length: length > breath * 2 ? length - breath : length, loudness: loudness };
+}
+
+// A note's name as MIDI's number: "C4" is 60, "G#5" 80, "Bb3" 58.
+export function pitchOf(name: string): int, error {
+    let semitone = 0;
+    switch (name.length > 0 ? name[0] : "") {
+        case "C": { semitone = 0; }
+        case "D": { semitone = 2; }
+        case "E": { semitone = 4; }
+        case "F": { semitone = 5; }
+        case "G": { semitone = 7; }
+        case "A": { semitone = 9; }
+        case "B": { semitone = 11; }
+        default: { return 0, error(`not a note: ${name}`); }
+    }
+    let i = 1;
+    while (i < name.length && (name[i] == "#" || name[i] == "b")) {
+        semitone += name[i] == "#" ? 1 : -1;
+        i++;
+    }
+    let octave, err = int(name.slice(i));
+    if (err != none) {
+        return 0, error(`not a note: ${name}`);
+    }
+    return 12 * (octave + 1) + semitone, none;
+}
+
+// A tune: "E5:1 A5:0.5 | r:1", each note's name and length in beats.
+export function melody(tune: string, from: float, loudness: float, lift: int): Note[], error {
+    let notes: Note[] = [];
+    let at = from;
+    for (let word of tune.replaceAll("|", " ").split(" ")) {
+        if (word != "") {
+            let parts = word.split(":");
+            if (parts.length != 2) {
+                return notes, error(`not a note and its length: ${word}`);
+            }
+            let length, bad = float(parts[1]);
+            if (bad != none) {
+                return notes, error(`not a length: ${word}`);
+            }
+            if (parts[0] != "r") {
+                let pitch = try pitchOf(parts[0]);
+                notes = [...notes, note(at, pitch + lift, length, loudness)];
+            }
+            at += length;
+        }
+    }
+    return notes, none;
+}
+
+// A chord: its root, low down (octave 3), and its notes up from it.
+export type Chord = {
+    root: int;
+    steps: int[];
+};
+
+export function chordOf(name: string): Chord, error {
+    let i = name.length > 1 && (name[1] == "#" || name[1] == "b") ? 2 : 1;
+    let root = try pitchOf(`${name.slice(0, i)}3`);
+    switch (name.slice(i)) {
+        case "": { return { root: root, steps: [0, 4, 7] }, none; }
+        case "m": { return { root: root, steps: [0, 3, 7] }, none; }
+        case "7": { return { root: root, steps: [0, 4, 7, 10] }, none; }
+        case "m7": { return { root: root, steps: [0, 3, 7, 10] }, none; }
+        case "sus4": { return { root: root, steps: [0, 5, 7] }, none; }
+        default: { return { root: root, steps: [0, 4, 7] }, error(`not a chord: ${name}`); }
+    }
+}
+
+// A bass line, a bar for each chord: each [beat, beats, semitones up]
+// in `pattern`, from the root an octave below the chord's.
+export function bassLine(chords: string[], pattern: float[][], from: float, loudness: float): Note[], error {
+    let notes: Note[] = [];
+    for (let i = 0; i < chords.length; i++) {
+        let chord = try chordOf(chords[i]);
+        for (let p of pattern) {
+            notes = [...notes, note(from + i * beatsABar + p[0], chord.root - 12 + floor(p[2]), p[1], loudness)];
+        }
+    }
+    return notes, none;
+}
+
+// Up and down each chord, a sixteenth at a time: `order` picks from the
+// root, third, fifth, octave, and the third and fifth above it.
+export function arpeggio(chords: string[], order: int[], from: float, loudness: float): Note[], error {
+    let notes: Note[] = [];
+    let step = beatsABar / stepsABar;
+    for (let i = 0; i < chords.length; i++) {
+        let c = try chordOf(chords[i]);
+        let r = c.root + 12;
+        let tones = [r + c.steps[0], r + c.steps[1], r + c.steps[2], r + 12, r + c.steps[1] + 12, r + c.steps[2] + 12];
+        for (let k = 0; k < stepsABar; k++) {
+            notes = [...notes, note(from + i * beatsABar + k * step, tones[order[k % order.length]], step, loudness)];
+        }
+    }
+    return notes, none;
+}
+
+// The chord's notes together at each beat in `beats`, an octave up.
+export function stabs(chord: string, beats: float[], from: float, length: float, loudness: float): Note[], error {
+    let c = try chordOf(chord);
+    let notes: Note[] = [];
+    for (let b of beats) {
+        for (let k = 0; k < 3; k++) {
+            notes = [...notes, note(from + b, c.root + 12 + c.steps[k], length, loudness)];
+        }
+    }
+    return notes, none;
+}
+
+// One drum's grid for a bar: `hits` a step each (x hit, X loud, o soft).
+export type Beat = {
+    drum: int;
+    hits: string;
+};
+
+// Drums for `bars` bars, the same grid each bar.
+export function drumBars(grid: Beat[], bars: int, from: float, loudness: float): Note[] {
+    let notes: Note[] = [];
+    for (let b = 0; b < bars; b++) {
+        for (let line of grid) {
+            let step = beatsABar / line.hits.length;
+            for (let i = 0; i < line.hits.length; i++) {
+                let at = from + b * beatsABar + i * step;
+                let hit = line.hits[i];
+                if (hit == "x") {
+                    notes = [...notes, note(at, line.drum, 0.25, loudness)];
+                } else if (hit == "X") {
+                    notes = [...notes, note(at, line.drum, 0.25, loudness + 0.15 > 1 ? 1.0 : loudness + 0.15)];
+                } else if (hit == "o") {
+                    notes = [...notes, note(at, line.drum, 0.25, loudness * 0.6)];
+                }
+            }
+        }
+    }
+    return notes;
+}
+
+// The last two beats of the bar starting at `bar`: a run down the toms,
+// or a snare roll getting louder.
+export function fill(bar: float, toms: bool, loudness: float): Note[] {
+    let notes: Note[] = [];
+    if (toms) {
+        let drums = [highTom, highTom, midTom, midTom, lowTom, lowTom, lowTom];
+        for (let i = 0; i < drums.length; i++) {
+            notes = [...notes, note(bar + 2.25 + i * 0.25, drums[i], 0.25, loudness)];
+        }
+    } else {
+        for (let i = 0; i < 8; i++) {
+            notes = [...notes, note(bar + 2 + i * 0.25, snare, 0.25, 0.45 + i * 0.065)];
+        }
+    }
+    return notes;
+}

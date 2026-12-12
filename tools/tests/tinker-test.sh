@@ -1,8 +1,11 @@
 # Shared by the Tinker tests: each sets these, then runs this with ". ":
 #   NAME     the program's name on the disk (Users/paul/NAME)
-#   PROGRAM  its source, tinker/tests/run/...
+#   PROGRAM  its source, tinker/tests/run/... (NAME and PROGRAM may be
+#            left out by a test that only brings PROJECTS)
 #   SRC      the C file the leak goes into
 #   OLD/NEW  the exact lines taken out, and what goes in their place
+#            (left out by a test with no leak to put in: a game that
+#            adds nothing to Tinker's libraries)
 #   ALSO     optional: more files for Users/paul, each "source|name|TYPE",
 #            one a line (a program's libraries, another program); added
 #            after PROJECTS, so a project can be given more files
@@ -21,6 +24,9 @@
 set -e
 cd "$(dirname "$0")/../.."
 KEPT="build/$(basename "$SRC").kept"
+if [ "$1" = "leak" ] && [ -z "$SRC" ]; then
+    echo "this test has no leak option"; exit 1
+fi
 if [ "$1" = "leak" ]; then
     cp "$SRC" "$KEPT"
     trap 'cp "$KEPT" "$SRC"; make all >/dev/null' EXIT
@@ -37,7 +43,7 @@ make all
 if [ "$1" = "leak" ]; then
     cp "$KEPT" "$SRC"
 fi
-build/tools/mkvol add hard-disk.img "$PROGRAM" "Users/paul/$NAME" TNKR
+[ -z "$PROGRAM" ] || build/tools/mkvol add hard-disk.img "$PROGRAM" "Users/paul/$NAME" TNKR
 if [ -n "$PROJECTS" ]; then
     echo "$PROJECTS" | while IFS='|' read -r from folder name; do
         [ -n "$from" ] || continue

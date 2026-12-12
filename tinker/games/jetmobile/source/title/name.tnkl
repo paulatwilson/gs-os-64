@@ -1,0 +1,34 @@
+// Dave asks your name, typo and all, as he did on the Apple II
+// (docs/jetmobile-spec.md, "What we keep"). Main types the letters in;
+// this draws Dave, his question and your name with the text cursor.
+
+import { Canvas } from "Ink";
+import { drawCursor } from "Toolbox";
+import { box, roundBox, line, shaded, words, wordsWide, centred, shadowed, faded, pulse } from "shared/draw";
+import { unitsWide, unitsHigh, pointsPerUnit, plainFont, monoFont } from "shared/screen";
+import { skyTop, skyMiddle, skyLow, brick, brickDark, ink, cream, milk, screenBack, phosphor, phosphorDim } from "shared/colours";
+import { Art, drawPic } from "art/art";
+
+export const longestName = 12;       // letters
+export const daveAsks = "My name is Dave. What's your's?";
+
+export function drawName(c: Canvas, art: Art, typed: string, now: float) {
+    box(c, 0, 0, unitsWide, unitsHigh, brick);
+    for (let y = 4.0; y < unitsHigh; y += 6) {
+        box(c, 0, y, unitsWide, 0.6, brickDark);
+    }
+    box(c, 0, 160, unitsWide, 40, 0xFF8C867C);
+    drawPic(c, art.daveProud, 78, 186, 150, 1);
+    // His question, in a bubble.
+    roundBox(c, 140, 26, 168, 40, 6, ink);
+    roundBox(c, 141.5, 27.5, 165, 37, 5, cream);
+    centred(c, 224, 50, daveAsks, plainFont, 7.5, ink);
+    // Your name, on a green screen.
+    roundBox(c, 150, 92, 150, 34, 3, ink);
+    roundBox(c, 152, 94, 146, 30, 2, screenBack);
+    let size = 12.0;
+    let x = 160.0;
+    let w = words(c, x, 115, typed, monoFont, size, phosphor);
+    let cursor = drawCursor(c, (x + w) * pointsPerUnit, 115 * pointsPerUnit, monoFont, size * pointsPerUnit, phosphor);
+    centred(c, 225, 138, "TYPE YOUR NAME, THEN ENTER", monoFont, 4.5, faded(cream, 0.6 + 0.4 * pulse(now, 1.4)));
+}

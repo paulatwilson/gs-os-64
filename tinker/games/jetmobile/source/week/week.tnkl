@@ -1,0 +1,58 @@
+// The week's rounds: one a day, each with something new (docs/jetmobile-spec.md,
+// "Rounds"). Kept here as records, so a new round is a new entry.
+// *Claude's, for Paul to check:* the spec asked for text files in the
+// package, but a build copies only the icon and licences, so they're
+// Tinker records for now (docs/tinker-best-practice.md, "Pictures").
+
+import { Kind } from "traffic/traffic";
+
+// What waits on foot, on each doorstep run.
+export type Hazards = {
+    muck: int;          // hidden patches
+    dogs: int;
+    cats: int;
+    gnomes: int;
+};
+
+export type RoundPlan = {
+    day: string;
+    place: string;
+    news: string;           // what's new today, shown at the dairy
+    houses: int;
+    fewest: int;            // pints a house wants, at least
+    most: int;              // and at most
+    goldTops: int;          // houses wanting a gold top (worth double)
+    traffic: float;         // on the road: vehicles coming into view a second
+    kinds: Kind[];          // what the traffic is
+    laneSpeed: float;       // on the doorstep: how fast the lanes go, units a second
+    lanesBusy: int;         // vehicles in each lane there
+    hazards: Hazards;
+    fog: bool;              // the traffic is seen late
+};
+
+export function roundPlans(): RoundPlan[] {
+    return [
+        { day: "MONDAY", place: "Cascadeville village", news: "Two houses. Learn the ropes.",
+          houses: 2, fewest: 2, most: 4, goldTops: 0, traffic: 0.35, kinds: ["car", "van"],
+          laneSpeed: 34, lanesBusy: 1, hazards: { muck: 2, dogs: 0, cats: 0, gnomes: 1 }, fog: false },
+        { day: "TUESDAY", place: "The high street", news: "Buses, and the paper boy.",
+          houses: 3, fewest: 2, most: 5, goldTops: 0, traffic: 0.55, kinds: ["car", "van", "bus", "bike"],
+          laneSpeed: 40, lanesBusy: 2, hazards: { muck: 3, dogs: 0, cats: 1, gnomes: 1 }, fog: false },
+        { day: "WEDNESDAY", place: "Farm lanes", news: "Tractors, cows, and cow pats.",
+          houses: 3, fewest: 3, most: 5, goldTops: 0, traffic: 0.5, kinds: ["tractor", "cow", "car", "learner"],
+          laneSpeed: 30, lanesBusy: 2, hazards: { muck: 6, dogs: 1, cats: 0, gnomes: 1 }, fog: false },
+        { day: "THURSDAY", place: "The seafront", news: "Wet sand: slippery underfoot.",
+          houses: 4, fewest: 2, most: 5, goldTops: 0, traffic: 0.6, kinds: ["car", "bus", "bike", "learner"],
+          laneSpeed: 44, lanesBusy: 2, hazards: { muck: 6, dogs: 0, cats: 2, gnomes: 1 }, fog: false },
+        { day: "FRIDAY", place: "The new estate", news: "Dogs, and far too many gnomes.",
+          houses: 4, fewest: 3, most: 6, goldTops: 0, traffic: 0.65, kinds: ["car", "van", "learner"],
+          laneSpeed: 46, lanesBusy: 2, hazards: { muck: 3, dogs: 2, cats: 1, gnomes: 3 }, fog: false },
+        { day: "SATURDAY", place: "Fog", news: "You see the traffic late.",
+          houses: 4, fewest: 3, most: 6, goldTops: 0, traffic: 0.6, kinds: ["car", "van", "bus", "tractor"],
+          laneSpeed: 42, lanesBusy: 2, hazards: { muck: 4, dogs: 1, cats: 1, gnomes: 2 }, fog: true },
+        { day: "SUNDAY", place: "Everywhere", news: "Gold tops, and the big finish.",
+          houses: 5, fewest: 3, most: 6, goldTops: 2, traffic: 0.75,
+          kinds: ["car", "van", "bus", "tractor", "bike", "learner", "cow"],
+          laneSpeed: 50, lanesBusy: 3, hazards: { muck: 5, dogs: 2, cats: 2, gnomes: 2 }, fog: false },
+    ];
+}

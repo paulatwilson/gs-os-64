@@ -726,7 +726,10 @@ tinker/            Tinker, GS/OS 64's own language (docs/tinker-spec.md):
                    (code-person: Little Code Person, a Tinker project:
                    the short intro, the title and the game, and the
                    promo film; source/him draws him, room his room,
-                   cast the cast and Scout, music/theme the song)
+                   cast the cast and Scout, music/theme the song;
+                   jetmobile: Jetmobile, the milk round, a folder a job:
+                   dairy, road, doorstep, round, hud, title, music;
+                   art/cast is made by tools/jetmobile/tinkerart.py)
 sounds/            Our sounds as recipes (startup.py: the chime)
 tools/             mkvol, the Mac disk tool; build-sounds.py for our
                    sounds; build-fonts.py and

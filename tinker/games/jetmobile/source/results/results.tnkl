@@ -1,0 +1,61 @@
+// Between rounds: the round's score, or the town waking before the milk
+// got through, or the whole week done.
+
+import { Canvas } from "Ink";
+import { box, roundBox, shaded, words, centred, shadowed, faded, pulse } from "shared/draw";
+import { unitsWide, unitsHigh, plainFont, monoFont } from "shared/screen";
+import { skyTop, skyMiddle, skyLow, ink, cream, gold, screenBack, phosphor, phosphorDim, amber, danger } from "shared/colours";
+import { Art, drawPic } from "art/art";
+import { Round, timeBonus, pointsCleanHouse, pointsATip, pointsAMinuteLeft } from "round/round";
+
+// How the round ended.
+export type Ending = "done" | "late" | "week";
+
+// What's shown, a line at a time: what it's for and its points.
+function lines(r: Round, ending: Ending): string[][] {
+    let bottles = 0;
+    for (let o of r.orders) {
+        bottles += o.pints - o.left;
+    }
+    let out = [[`BOTTLES ON STEPS: ${bottles}`, ""],
+               [`HOUSES WITH NOTHING SMASHED: ${r.clean}`, `${r.clean * pointsCleanHouse}`],
+               [`TIPS: ${r.tips}`, `${r.tips * pointsATip}`],
+               [`SMASHED: ${r.smashed}`, ""]];
+    if (ending != "late") {
+        out = [...out, [`MINUTES TO SPARE: ${int(timeBonus(r) / pointsAMinuteLeft)}`, `${timeBonus(r)}`]];
+    }
+    return out;
+}
+
+// The score for the round, with the time bonus when it was finished.
+export function finalScore(r: Round, ending: Ending): int {
+    return ending == "late" ? r.score : r.score + timeBonus(r);
+}
+
+export function drawResults(c: Canvas, art: Art, r: Round, ending: Ending, weekScore: int, now: float) {
+    shaded(c, 0, 0, unitsWide, unitsHigh, [skyTop, skyMiddle, skyLow]);
+    let title = ending == "late" ? "7 O'CLOCK. CASCADEVILLE IS AWAKE." :
+                (ending == "week" ? "THE WEEK IS DONE!" : `${r.plan.day}: ROUND DONE!`);
+    shadowed(c, 160, 26, title, plainFont, 12, ending == "late" ? danger : gold);
+    if (ending == "late") {
+        drawPic(c, art.colinShock, 52, 186, 120, 1);
+    } else {
+        drawPic(c, art.colinShout, 52, 186, 120, 1);
+        drawPic(c, art.daveProud, 272, 186, 110, 1);
+    }
+    roundBox(c, 104, 40, 128, 118, 4, ink);
+    roundBox(c, 106, 42, 124, 114, 3, screenBack);
+    let y = 56.0;
+    for (let l of lines(r, ending)) {
+        let w = words(c, 112, y, l[0], monoFont, 4.6, phosphor);
+        if (l[1] != "") {
+            let w2 = words(c, 206, y, l[1], monoFont, 4.6, phosphorDim);
+        }
+        y += 12;
+    }
+    centred(c, 168, y + 6, `SCORE: ${finalScore(r, ending)}`, monoFont, 8, phosphor);
+    centred(c, 168, y + 20, `THE WEEK: ${weekScore}`, monoFont, 6, amber);
+    let next = ending == "late" ? `SPACE: TRY ${r.plan.day} AGAIN` :
+               (ending == "week" ? "THE MILK GOT THROUGH. SPACE: THE TITLE" : "SPACE: THE NEXT ROUND");
+    shadowed(c, 160, 190, next, plainFont, 7, faded(cream, 0.5 + 0.5 * pulse(now, 1)));
+}

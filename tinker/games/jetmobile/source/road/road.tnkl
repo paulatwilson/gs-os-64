@@ -1,0 +1,235 @@
+// Driving: down the road to the next house (or back to the dairy),
+// dodging the traffic, with the jet boost (docs/jetmobile-spec.md,
+// "Driving"). The road runs sideways; three lanes, and a lay-by beside
+// the near one at the house, to stop in.
+//
+//     let road = newRoad("house", "NO.12", 1600, 12, plan);
+//     road = roadStep(road, keys, seconds, rolls);   // rolls: 4 random numbers
+//     if (road.arrived) { ... }
+
+import { floor } from "Maths";
+import { clamp, towards } from "shared/draw";
+import { Keys } from "shared/keys";
+import { Kind, lengthOf, speedOf } from "traffic/traffic";
+import { RoundPlan } from "week/week";
+import { Leg } from "round/round";
+
+export const lanes = 3;                 // 0 far, 2 near
+export const layBy = 3;                 // beside the near lane, only at the house
+const topSpeed = 150.0;                 // units a second
+const boostTop = 260.0;
+const splutterTop = 70.0;
+const reverseTop = 35.0;
+const accel = 120.0;                    // units a second, each second, empty
+const boostAccel = 230.0;
+const brakes = 240.0;
+const reverseAccel = 40.0;
+const drag = 25.0;                      // slowing with no keys
+const overTop = 200.0;                  // slowing back down to the top speed
+const loadDrag = 0.025;                 // each pint on the float: that much slower to speed up and to stop
+const heatUp = 0.4;                     // the jet's heat a second boosting, 0 to 1
+const heatDown = 0.22;
+const heatAfter = 0.6;                  // the heat once it's spluttered
+const splutterSeconds = 3.0;
+const spinSeconds = 1.4;
+const spinStop = 300.0;                 // how fast a spin stops it
+const laneRate = 5.0;                   // lanes a second, changing lane
+export const jetLength = 70.0;          // the Jetmobile, nose to jet, in units
+const layByHalf = 26.0;                 // the lay-by reaches this far either side of the house
+const layByEntry = 30.0;                // and can be turned into this much before it
+const stopSpeed = 12.0;                 // slow enough to have stopped
+const spawnAhead = 380.0;               // traffic comes into being this far ahead, out of sight
+const spawnSpread = 80.0;
+const spawnGap = 70.0;                  // never this close to another vehicle in its lane
+const behindKept = 220.0;               // traffic further behind than this is gone
+const aheadKept = 900.0;
+
+// A vehicle on the road.
+export type Car = {
+    kind: Kind;
+    lane: int;
+    at: float;              // how far down the road its middle is
+    speed: float;
+    paint: int;
+};
+
+export type Road = {
+    leg: Leg;
+    label: string;          // "NO.12", or "DAIRY"
+    goal: float;            // how far down the road the house is
+    at: float;              // how far down the road the Jetmobile's middle is
+    speed: float;           // units a second; below 0 reversing
+    lane: float;            // where it is across the road, 0 to 3 (the lay-by)
+    laneWant: int;
+    heat: float;            // the jet, 0 to 1
+    splutter: float;        // seconds left of spluttering, after overheating
+    spin: float;            // seconds left of a spin, after a crash
+    boosting: bool;
+    cars: Car[];
+    spawnIn: float;         // seconds till the next vehicle
+    made: int;              // vehicles made so far, for their paint
+    load: int;              // pints on the float
+    smashed: int;           // pints smashed on this leg
+    arrived: bool;
+    fog: bool;
+    traffic: float;
+    kinds: Kind[];
+    said: string;           // a word on screen, and how long it stays
+    saidFor: float;
+};
+
+// A leg of the round, `goal` units long, carrying `load` pints.
+export function newRoad(leg: Leg, label: string, goal: float, load: int, plan: RoundPlan): Road {
+    return { leg: leg, label: label, goal: goal, at: 0, speed: 0, lane: 2, laneWant: 2, heat: 0, splutter: 0,
+             spin: 0, boosting: false, cars: [], spawnIn: 0.5, made: 0, load: load, smashed: 0, arrived: false,
+             fog: plan.fog, traffic: plan.traffic, kinds: plan.kinds,
+             said: leg == "dairy" ? "BACK TO THE DAIRY FOR MORE MILK" : `NEXT STOP: ${label}`, saidFor: 2.5 };
+}
+
+// Pints smashed by a crash, carrying `load`: heavier smashes more.
+export function crashSmash(load: int): int {
+    if (load <= 0) {
+        return 0;
+    }
+    let n = 1 + floor(load / 5.0);
+    return n > load ? load : n;
+}
+
+// Near enough the house to use the lay-by.
+export function nearLayBy(r: Road): bool {
+    return r.at > r.goal - layByHalf - layByEntry && r.at < r.goal + layByHalf;
+}
+
+// Gone past the lay-by: reverse.
+export function isPast(r: Road): bool {
+    return r.at > r.goal + layByHalf;
+}
+
+// The road `seconds` later. rolls: 4 random numbers, 0 to below 1.
+export function roadStep(r: Road, keys: Keys, seconds: float, rolls: float[]): Road {
+    if (r.arrived) {
+        return r;
+    }
+    let d = r;
+    d.saidFor -= seconds;
+    if (d.spin > 0) {
+        d.spin -= seconds;
+        d.speed = towards(d.speed, 0, spinStop * seconds);
+        d.boosting = false;
+    } else {
+        d = drive(d, keys, seconds);
+    }
+    d.at += d.speed * seconds;
+    d = moveTraffic(d, seconds, rolls);
+    if (d.spin <= 0) {
+        d = crashes(d);
+    }
+    if (d.lane > lanes - 0.5 && d.laneWant == layBy && d.speed < stopSpeed && d.speed > -stopSpeed && nearLayBy(d)) {
+        d.arrived = true;
+        d.speed = 0;
+    }
+    return d;
+}
+
+// The keys: speed, the jet, and changing lane.
+function drive(r: Road, keys: Keys, seconds: float): Road {
+    let d = r;
+    let heavy = 1 + d.load * loadDrag;
+    if (d.splutter > 0) {
+        d.splutter -= seconds;
+    }
+    d.boosting = keys.space && d.splutter <= 0 && d.speed >= 0;
+    d.heat = clamp(d.heat + (d.boosting ? heatUp : -heatDown) * seconds, 0, 1);
+    if (d.heat >= 1) {
+        d.splutter = splutterSeconds;
+        d.heat = heatAfter;
+        d.boosting = false;
+        d.said = "OVERHEAT! SHE'S SPLUTTERING";
+        d.saidFor = 2;
+    }
+    let top = d.splutter > 0 ? splutterTop : (d.boosting ? boostTop : topSpeed);
+    if (d.boosting || keys.right) {
+        d.speed += (d.boosting ? boostAccel : accel) / heavy * seconds;
+    } else if (keys.left) {
+        if (d.speed > 0) {
+            d.speed = towards(d.speed, 0, brakes / heavy * seconds);
+        } else {
+            d.speed = towards(d.speed, -reverseTop, reverseAccel * seconds);
+        }
+    } else {
+        d.speed = towards(d.speed, 0, drag * seconds);
+    }
+    if (d.speed > top) {
+        d.speed = towards(d.speed, top, overTop * seconds);
+    }
+    if (keys.upTap && d.laneWant > 0) {
+        d.laneWant -= 1;
+    }
+    if (keys.downTap && d.laneWant < lanes - 1) {
+        d.laneWant += 1;
+    } else if (keys.downTap && d.laneWant == lanes - 1 && nearLayBy(d)) {
+        d.laneWant = layBy;
+    }
+    if (d.laneWant == layBy && !nearLayBy(d)) {
+        d.laneWant = lanes - 1;                 // the kerb: the lay-by's ended
+    }
+    d.lane = towards(d.lane, float(d.laneWant), laneRate * seconds);
+    return d;
+}
+
+// The traffic moves on, goes when it's far away, and more comes.
+function moveTraffic(r: Road, seconds: float, rolls: float[]): Road {
+    let d = r;
+    let kept: Car[] = [];
+    for (let car of d.cars) {
+        let moved = { ...car, at: car.at + car.speed * seconds };
+        if (moved.at > d.at - behindKept && moved.at < d.at + aheadKept) {
+            kept = [...kept, moved];
+        }
+    }
+    d.cars = kept;
+    d.spawnIn -= seconds;
+    if (d.spawnIn <= 0 && d.kinds.length > 0 && d.traffic > 0) {
+        d.spawnIn = (0.6 + rolls[2]) / d.traffic;
+        let lane = floor(rolls[0] * lanes);
+        let kind = d.kinds[floor(rolls[1] * d.kinds.length)];
+        let at = d.at + spawnAhead + rolls[2] * spawnSpread;
+        let crowded = d.cars.some((c) => {
+            return c.lane == lane && c.at > at - spawnGap && c.at < at + spawnGap;
+        });
+        if (!crowded) {
+            d.cars = [...d.cars, { kind: kind, lane: lane, at: at, speed: speedOf(kind) * (0.85 + rolls[3] * 0.3),
+                                   paint: d.made }];
+            d.made += 1;
+        }
+    }
+    return d;
+}
+
+// Running into anything in its lane: a spin, and smashed pints.
+function crashes(r: Road): Road {
+    let d = r;
+    let hit = d.cars.findIndex((c) => {
+        let across = float(c.lane) - d.lane;
+        let along = c.at - d.at;
+        let reach = lengthOf(c.kind) / 2 + jetLength / 2;
+        return across > -0.6 && across < 0.6 && along > -reach && along < reach;
+    });
+    if (hit < 0) {
+        return d;
+    }
+    let smash = crashSmash(d.load);
+    d.cars = d.cars.toSpliced(hit, 1);
+    d.spin = spinSeconds;
+    d.load -= smash;
+    d.smashed += smash;
+    d.said = smash == 1 ? "CRASH! A BOTTLE SMASHED" : `CRASH! ${smash} BOTTLES SMASHED`;
+    d.saidFor = 2;
+    return d;
+}
+
+// How far to the house, in yards, for the dashboard.
+export function yardsLeft(r: Road): int {
+    let left = (r.goal - r.at) / 3;
+    return floor(left < 0 ? -left : left);
+}

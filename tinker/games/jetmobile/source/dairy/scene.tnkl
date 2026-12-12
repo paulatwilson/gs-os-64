@@ -1,0 +1,105 @@
+// The Cascadeville Dairy's loading bay at dawn, drawn (the mock-up:
+// docs/designs/jetmobile-dairy.png): Dave with his orders, the round
+// chalked on a board, the MILK! IT'S ATOMIC! poster, the Jetmobile
+// waiting by the open door, and the loading console.
+
+import { Canvas } from "Ink";
+import { sin, cos, pi } from "Maths";
+import { box, roundBox, dot, blob, shape, line, shaded, words, centred, shadowed, faded, pulse } from "shared/draw";
+import { unitsWide, sceneHigh, plainFont, monoFont } from "shared/screen";
+import { skyTop, skyMiddle, skyLow, sun, brick, brickDark, ink, cream, milk, trim, gold, navy, screenBack,
+         phosphor, phosphorDim, amber, metal, metalDark, metalLight, tarmac } from "shared/colours";
+import { Art, drawPic } from "art/art";
+import { Round, pintsACrate } from "round/round";
+import { Dairy, loading } from "dairy/dairy";
+
+const floorY = 112.0;
+const chalk = 0xFFE9E6DC;
+const board = 0xFF2E3A33;
+
+// An ellipse's outline, turned `turn` degrees, as a line.
+function ring(c: Canvas, x: float, y: float, rx: float, ry: float, turn: float, colour: int) {
+    let t = turn * pi / 180;
+    let points: float[] = [];
+    for (let i = 0; i <= 24; i++) {
+        let a = i * pi / 12;
+        let px = cos(a) * rx;
+        let py = sin(a) * ry;
+        points = [...points, x + px * cos(t) - py * sin(t), y + px * sin(t) + py * cos(t)];
+    }
+    line(c, points, 0.9, colour);
+}
+
+function poster(c: Canvas, x: float, y: float) {
+    roundBox(c, x, y, 40, 50, 1.5, 0xFFF0E2C0);
+    box(c, x + 2, y + 2, 36, 46, 0xFFE8C77A);
+    centred(c, x + 20, y + 10, "MILK!", plainFont, 7, trim);
+    ring(c, x + 20, y + 27, 13, 5, 30, navy);
+    ring(c, x + 20, y + 27, 13, 5, 90, navy);
+    ring(c, x + 20, y + 27, 13, 5, 150, navy);
+    roundBox(c, x + 17, y + 21, 6, 12, 2, milk);
+    box(c, x + 18, y + 19, 4, 3, gold);
+    centred(c, x + 20, y + 45, "IT'S ATOMIC!", plainFont, 4, trim);
+}
+
+function orders(c: Canvas, r: Round) {
+    roundBox(c, 16, 14, 92, 64, 2, 0xFF6B4A2A);
+    box(c, 19, 17, 86, 58, board);
+    centred(c, 62, 26, `${r.plan.day}'S ROUND`, plainFont, 6, chalk);
+    for (let i = 0; i < r.orders.length; i++) {
+        let o = r.orders[i];
+        let done = i < r.next;
+        let colour = done ? faded(chalk, 0.35) : (o.gold ? gold : chalk);
+        let what = done ? "DONE" : `${o.left} PINTS${o.gold ? " GOLD" : ""}`;
+        let w = words(c, 24, 36 + i * 8, `NO.${o.number}`, monoFont, 5, colour);
+        let w2 = words(c, 60, 36 + i * 8, what, monoFont, 5, colour);
+        if (done) {
+            line(c, [23, 34 + i * 8, 100, 34 + i * 8], 0.5, colour);
+        }
+    }
+}
+
+// The console: crates to load, and what they mean.
+function console(c: Canvas, d: Dairy, now: float) {
+    roundBox(c, 112, 100, 120, 52, 3, metal);
+    roundBox(c, 115, 103, 114, 46, 2, screenBack);
+    centred(c, 172, 111, "CRATES TO LOAD", monoFont, 4.5, phosphorDim);
+    let arrows = faded(phosphor, 0.6 + 0.4 * pulse(now, 1));
+    centred(c, 140, 125, "<", monoFont, 10, d.crates > 0 ? arrows : phosphorDim);
+    centred(c, 204, 125, ">", monoFont, 10, d.crates < d.most ? arrows : phosphorDim);
+    centred(c, 172, 126, `${d.crates} = ${d.crates * pintsACrate} PINTS`, monoFont, 8, phosphor);
+    let total = loading(d);
+    let short = total < d.wanted;
+    let note = short ? `${d.wanted - total} SHORT: BACK FOR MORE LATER` :
+                       (total > d.wanted + pintsACrate ? "HEAVY: SLOW TO GO, SLOW TO STOP" : "JUST RIGHT");
+    centred(c, 172, 136, note, monoFont, 4, short ? amber : phosphor);
+    centred(c, 172, 145, "SPACE: HIT THE ROAD", monoFont, 4.5, faded(phosphor, 0.5 + 0.5 * pulse(now, 0.8)));
+}
+
+export function drawDairy(c: Canvas, art: Art, r: Round, d: Dairy, now: float) {
+    // The back wall, in brick, and the floor.
+    box(c, 0, 0, unitsWide, floorY, brick);
+    for (let y = 4.0; y < floorY; y += 6) {
+        box(c, 0, y, unitsWide, 0.6, brickDark);
+    }
+    box(c, 0, floorY, unitsWide, sceneHigh - floorY, 0xFF8C867C);
+    box(c, 0, floorY, unitsWide, 1.5, 0xFF6E685F);
+    // The big door, open on to the dawn and the road.
+    box(c, 214, 10, 100, floorY - 10, ink);
+    shaded(c, 216, 12, 96, 70, [skyTop, skyMiddle, skyLow]);
+    dot(c, 280, 70, 12, sun);
+    box(c, 216, 82, 96, floorY - 82, tarmac);
+    box(c, 216, 12, 96, 4, metalDark);
+    orders(c, r);
+    poster(c, 120, 16);
+    centred(c, 172, 82, `CASCADEVILLE DAIRY`, plainFont, 6, cream);
+    // Dave, the crates and the Jetmobile.
+    drawPic(c, art.daveOrders, 60, 150, 62, 1);
+    let shown = d.crates > 8 ? 8 : d.crates;
+    for (let i = 0; i < shown; i++) {
+        drawPic(c, art.crate, 246 + (i % 4) * 9 - (i / 4 >= 1 ? 4.0 : 0.0), 120 - (i >= 4 ? 9.0 : 0.0), 10, 1);
+    }
+    drawPic(c, art.jetSide, 262, 150, 36, 1);
+    console(c, d, now);
+    shadowed(c, unitsWide / 2, 94, `RIGHT, ${r.name}. ${r.plan.news}`, plainFont, 6, cream);
+}

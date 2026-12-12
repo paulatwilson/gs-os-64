@@ -1,0 +1,16 @@
+// Checks for the week's rounds.
+
+import { check } from "shared/checking";
+import { roundPlans } from "week/week";
+
+export function weekChecks(): string[] {
+    let plans = roundPlans();
+    let out = [check(plans.length == 7, "seven rounds, one for each day")];
+    let sane = plans.every((p) => {
+        return p.houses > 0 && p.fewest > 0 && p.most >= p.fewest && p.goldTops <= p.houses && p.kinds.length > 0;
+    });
+    out = [...out, check(sane, "every round has houses, pints and traffic")];
+    out = [...out, check(plans[5].fog && !plans[0].fog, "Saturday is foggy, Monday isn't")];
+    out = [...out, check(plans[6].goldTops > 0, "Sunday has gold tops")];
+    return out;
+}

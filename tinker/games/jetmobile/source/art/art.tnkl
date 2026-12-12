@@ -1,0 +1,104 @@
+// The cast as Foundry sprites: each picture from art/cast drawn once, at
+// the biggest size the game shows it, then drawn by the GPU (or Ink) as
+// often as needed, standing on its feet.
+//
+//     let art = try newArt(win);
+//     drawPic(c, art.colinWalk, x, y, 30, 1);    // feet at (x, y), 30 units tall
+
+import { Window } from "Toolbox";
+import { Canvas, Picture, pictureOf, drawPicture } from "Ink";
+import { Sprite, newSprite, drawSprite } from "Foundry";
+import { pointsPerUnit } from "shared/screen";
+import { CastPicture, colinWalk, colinWalkLeft, colinFront, colinShock, colinShout, daveOrders, daveProud,
+         jetSide, jetBoost, jetParked, jetCrash, dogAsleep, dogChase, dogChaseLeft, catSit, catScratch, gnomeFish,
+         bottle, goldBottle, crate } from "art/cast";
+
+// A picture ready to draw: its sprite, and its shape and feet in units
+// of its own height (so 1 tall).
+export type Pic = {
+    sprite: Sprite;
+    wide: float;        // its width, for a height of 1
+    footX: float;       // its feet, across and down from its top left, for a height of 1
+    footY: float;
+};
+
+export type Art = {
+    colinWalk: Pic;
+    colinWalkLeft: Pic;
+    colinFront: Pic;
+    colinShock: Pic;
+    colinShout: Pic;
+    daveOrders: Pic;
+    daveProud: Pic;
+    jetSide: Pic;
+    jetBoost: Pic;
+    jetParked: Pic;
+    jetCrash: Pic;
+    dogAsleep: Pic;
+    dogChase: Pic;
+    dogChaseLeft: Pic;
+    catSit: Pic;
+    catScratch: Pic;
+    gnomeFish: Pic;
+    bottle: Pic;
+    goldBottle: Pic;
+    crate: Pic;
+};
+
+// Made `high` units tall, the most it's ever drawn.
+function newPic(win: Window, cast: CastPicture, high: float): Pic, error {
+    let wide = cast.width / cast.height;
+    let shape = { wide: wide, footX: cast.footX / cast.height, footY: cast.footY / cast.height };
+    let found = try pictureOf(cast.svg);
+    if (found == none) {
+        return { sprite: try newSprite(win, 1, 1, (c) => { return none; }), ...shape },
+               error("a picture of the cast can't be read");
+    }
+    let picture: Picture = found;
+    let w = wide * high * pointsPerUnit;
+    let h = high * pointsPerUnit;
+    let sprite = try newSprite(win, w, h, (c) => {
+        drawPicture(c, picture, 0, 0, w, h, 1);
+        return none;
+    });
+    return { sprite: sprite, ...shape }, none;
+}
+
+// Every picture of the cast, made once as the game starts.
+export function newArt(win: Window): Art, error {
+    return {
+        colinWalk: try newPic(win, colinWalk, 40),
+        colinWalkLeft: try newPic(win, colinWalkLeft, 40),
+        colinFront: try newPic(win, colinFront, 80),
+        colinShock: try newPic(win, colinShock, 120),
+        colinShout: try newPic(win, colinShout, 120),
+        daveOrders: try newPic(win, daveOrders, 80),
+        daveProud: try newPic(win, daveProud, 150),
+        jetSide: try newPic(win, jetSide, 64),
+        jetBoost: try newPic(win, jetBoost, 64),
+        jetParked: try newPic(win, jetParked, 40),
+        jetCrash: try newPic(win, jetCrash, 70),
+        dogAsleep: try newPic(win, dogAsleep, 20),
+        dogChase: try newPic(win, dogChase, 24),
+        dogChaseLeft: try newPic(win, dogChaseLeft, 24),
+        catSit: try newPic(win, catSit, 20),
+        catScratch: try newPic(win, catScratch, 22),
+        gnomeFish: try newPic(win, gnomeFish, 20),
+        bottle: try newPic(win, bottle, 16),
+        goldBottle: try newPic(win, goldBottle, 16),
+        crate: try newPic(win, crate, 20),
+    }, none;
+}
+
+// Drawn `high` units tall with its feet at (x, y), opacity 0 to 1.
+export function drawPic(c: Canvas, pic: Pic, x: float, y: float, high: float, opacity: float) {
+    drawPicTurned(c, pic, x, y, high, opacity, 0);
+}
+
+// The same, turned `turn` degrees clockwise round its middle.
+export function drawPicTurned(c: Canvas, pic: Pic, x: float, y: float, high: float, opacity: float, turn: float) {
+    let left = x - pic.footX * high;
+    let top = y - pic.footY * high;
+    drawSprite(c, pic.sprite, left * pointsPerUnit, top * pointsPerUnit, pic.wide * high * pointsPerUnit,
+               high * pointsPerUnit, opacity, turn, true);
+}

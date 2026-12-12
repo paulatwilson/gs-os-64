@@ -1,0 +1,404 @@
+// The doorstep run, the heart of the game (docs/jetmobile-spec.md, "The
+// doorstep run"): the float at the bottom, the house at the top, three
+// lanes of traffic between, then the garden path. Grab bottles, cross
+// Frogger-style, put them on the step, come back. Every bottle makes you
+// slower; the town fights back.
+//
+// Laid out on the ground in its own units: x along the road (0 to 300),
+// y from the float (0) up to the front door (150). doorstep/scene draws
+// it tilted, 3/4 on.
+
+import { floor, sqrt } from "Maths";
+import { clamp } from "shared/draw";
+import { Keys } from "shared/keys";
+import { Kind, lengthOf } from "traffic/traffic";
+import { RoundPlan } from "week/week";
+import { Order, Doorwork } from "round/round";
+
+// The ground.
+export const groundWide = 300.0;
+export const floatX = 75.0;             // the float's middle, parked on the near pavement
+export const floatLeft = 30.0;          // where you can reach it from
+export const floatRight = 120.0;
+export const floatReach = 18.0;         // closer to the bottom than this: at the float
+export const lanes = 3;
+export const laneFirst = 26.0;          // the middle of the nearest lane
+export const laneGap = 20.0;
+export const gardenY = 92.0;            // the front fence
+export const gardenLeft = 104.0;
+export const gardenRight = 216.0;
+export const gateX = 160.0;             // the gate, and the path to the door above it
+export const gateHalf = 12.0;
+export const doorY = 146.0;             // the step
+export const topY = 148.0;
+export const carSize = 0.7;             // traffic is drawn this size here
+export const maxCarry = 6;
+export const coinX = gateX + 22.0;      // where a tip is left: on the lawn by the step, a step off the path
+export const coinY = doorY - 10.0;
+
+const edge = 8.0;                       // how near the ground's ends you can walk
+const walkSpeed = 70.0;                 // units a second, empty-handed
+const carrySlow = 0.2;                  // each bottle: you're that much slower
+const laneHalf = 7.0;                   // a vehicle reaches this far either side of its lane's middle
+const doorReach = 14.0;
+const dogSpeed = 48.0;
+const dogWake = 46.0;
+const dogCatch = 7.0;
+const dogNap = 4.0;                     // seconds asleep after catching you
+const catReach = 16.0;
+const catRest = 3.0;
+const catPounce = 0.6;
+const gnomeSize = 7.0;
+const muckSize = 6.0;
+const muckRest = 1.5;
+const slipSeconds = 0.7;
+const slipSpeed = 55.0;
+const downSeconds = 1.6;
+const flinchSeconds = 0.5;
+const safeSeconds = 1.2;                // after getting up, nothing knocks you down
+const coinReach = 9.0;
+const saySeconds = 2.0;
+const wrapRoom = 60.0;                  // traffic goes this far past the ends before coming round again
+
+export type ThingKind = "muck" | "dog" | "cat" | "gnome";
+
+// A hazard: hidden muck, a dog, a cat or a gnome.
+export type Thing = {
+    kind: ThingKind;
+    x: float;
+    y: float;
+    homeX: float;
+    homeY: float;
+    awake: bool;            // a dog chasing you
+    rest: float;            // seconds before it can get you again
+    seen: bool;             // muck found by slipping in it
+    acting: float;          // seconds left of a cat's scratch
+};
+
+export type DoorCar = {
+    kind: Kind;
+    lane: int;
+    x: float;
+    speed: float;           // units a second, along the road (below 0: to the left)
+    paint: int;
+};
+
+export type Walking = "walk" | "slip" | "down" | "flinch";
+export type Outcome = "playing" | "done" | "empty";
+
+export type Doorstep = {
+    number: int;
+    gold: bool;
+    wanted: int;            // pints wanted when you arrived
+    delivered: int;         // on the step
+    floatPints: int;        // still on the float
+    taken: int;             // off the float
+    carrying: int;
+    smashed: int;
+    x: float;
+    y: float;
+    facing: int;            // 1 right, -1 left
+    walking: Walking;
+    timer: float;           // seconds left of slipping, being down or flinching
+    steps: float;           // how far walked, for his stride
+    safe: float;
+    cars: DoorCar[];
+    things: Thing[];
+    tipped: bool;
+    coinShown: bool;
+    coinTaken: bool;
+    outcome: Outcome;
+    said: string;
+    saidFor: float;
+    since: float;           // seconds since arriving
+    fog: bool;
+};
+
+// The middle of lane l, up from the float.
+export function laneY(l: int): float {
+    return laneFirst + l * laneGap;
+}
+
+function roll(rolls: float[], i: int): float {
+    return rolls[i % rolls.length];
+}
+
+// A place for a hazard: on the road or pavements, or in the garden.
+function spot(rolls: float[], i: int, garden: bool): float[] {
+    if (garden) {
+        return [gardenLeft + 10 + roll(rolls, i) * (gardenRight - gardenLeft - 20),
+                gardenY + 10 + roll(rolls, i + 1) * (doorY - gardenY - 22)];
+    }
+    return [floatRight + 10 + roll(rolls, i) * (groundWide - floatRight - 30),
+            floatReach + 4 + roll(rolls, i + 1) * (gardenY - floatReach - 8)];
+}
+
+function thing(kind: ThingKind, at: float[]): Thing {
+    return { kind: kind, x: at[0], y: at[1], homeX: at[0], homeY: at[1], awake: false, rest: 0, seen: false,
+             acting: 0 };
+}
+
+// Arriving at a house. rolls: random numbers, 0 to below 1 (40 or so).
+export function newDoorstep(order: Order, floatPints: int, plan: RoundPlan, rolls: float[]): Doorstep {
+    let kinds = plan.kinds.filter((k) => {
+        return k != "cow";
+    });
+    let cars: DoorCar[] = [];
+    let made = 0;
+    for (let l = 0; l < lanes; l++) {
+        let direction = l % 2 == 0 ? 1.0 : -1.0;
+        let speed = plan.laneSpeed * (0.8 + 0.25 * l) * direction;
+        for (let k = 0; k < plan.lanesBusy; k++) {
+            let kind: Kind = kinds.length > 0 ? kinds[floor(roll(rolls, made) * kinds.length)] : "car";
+            let span = groundWide + 2 * wrapRoom;
+            let x = -wrapRoom + span * (k + 0.6 * roll(rolls, made + 7)) / plan.lanesBusy;
+            cars = [...cars, { kind: kind, lane: l, x: x, speed: speed, paint: made + order.number }];
+            made += 1;
+        }
+    }
+    let things: Thing[] = [];
+    let n = 11;
+    for (let i = 0; i < plan.hazards.muck; i++) {
+        things = [...things, thing("muck", spot(rolls, n, roll(rolls, n + 2) > 0.6))];
+        n += 3;
+    }
+    for (let i = 0; i < plan.hazards.dogs; i++) {
+        things = [...things, thing("dog", spot(rolls, n, true))];
+        n += 3;
+    }
+    for (let i = 0; i < plan.hazards.cats; i++) {
+        // On a fence post, either side of the gate.
+        let side = roll(rolls, n) > 0.5 ? 1.0 : -1.0;
+        things = [...things, thing("cat", [gateX + side * (gateHalf + 6 + roll(rolls, n + 1) * 30), gardenY])];
+        n += 3;
+    }
+    for (let i = 0; i < plan.hazards.gnomes; i++) {
+        // Beside the path, smug.
+        let side = roll(rolls, n) > 0.5 ? 1.0 : -1.0;
+        things = [...things, thing("gnome", [gateX + side * (14 + roll(rolls, n + 1) * 24),
+                                             gardenY + 12 + roll(rolls, n + 2) * 34])];
+        n += 3;
+    }
+    return { number: order.number, gold: order.gold, wanted: order.left, delivered: 0, floatPints: floatPints,
+             taken: 0, carrying: 0, smashed: 0, x: floatX, y: floatReach - 4, facing: 1, walking: "walk",
+             timer: 0, steps: 0, safe: 0, cars: cars, things: things, tipped: order.tipped, coinShown: false,
+             coinTaken: false, outcome: "playing", said: `NO.${order.number} WANTS ${order.left}`,
+             saidFor: saySeconds, since: 0, fog: plan.fog };
+}
+
+// How fast he walks, carrying what he is.
+export function walkingSpeed(carrying: int): float {
+    return walkSpeed / (1 + carrySlow * carrying);
+}
+
+// At the float, near enough to grab a bottle.
+export function atFloat(d: Doorstep): bool {
+    return d.y < floatReach && d.x > floatLeft && d.x < floatRight;
+}
+
+// At the door, near enough to put the bottles down.
+export function atDoor(d: Doorstep): bool {
+    return d.y > doorY - 8 && d.x > gateX - doorReach && d.x < gateX + doorReach;
+}
+
+function distance(ax: float, ay: float, bx: float, by: float): float {
+    return sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+}
+
+function say(d: Doorstep, words: string): Doorstep {
+    return { ...d, said: words, saidFor: saySeconds };
+}
+
+// Losing one bottle (if he has one), and flinching or slipping.
+function drop(d: Doorstep, walking: Walking, seconds: float, words: string): Doorstep {
+    let lost = d.carrying > 0 ? 1 : 0;
+    return say({ ...d, carrying: d.carrying - lost, smashed: d.smashed + lost, walking: walking, timer: seconds },
+               words);
+}
+
+// The doorstep `seconds` later.
+export function doorstepStep(d: Doorstep, keys: Keys, seconds: float): Doorstep {
+    if (d.outcome != "playing") {
+        return d;
+    }
+    let s = { ...d, since: d.since + seconds, safe: d.safe - seconds, saidFor: d.saidFor - seconds };
+    s.cars = s.cars.map((car) => {
+        let x = car.x + car.speed * seconds;
+        if (car.speed > 0 && x > groundWide + wrapRoom) {
+            x -= groundWide + 2 * wrapRoom;
+        } else if (car.speed < 0 && x < -wrapRoom) {
+            x += groundWide + 2 * wrapRoom;
+        }
+        return { ...car, x: x };
+    });
+    s = walk(s, keys, seconds);
+    s = hazards(s, seconds);
+    s = traffic(s);
+    if (keys.spaceTap && s.walking == "walk") {
+        s = act(s);
+    }
+    if (s.coinShown && !s.coinTaken && distance(s.x, s.y, coinX, coinY) < coinReach) {
+        s = say({ ...s, coinTaken: true }, "A TIP! NICE");
+    }
+    if (s.outcome == "playing" && s.delivered >= s.wanted && atFloat(s)) {
+        s.outcome = "done";
+    }
+    return s;
+}
+
+// Walking, slipping, lying in the road or flinching.
+function walk(d: Doorstep, keys: Keys, seconds: float): Doorstep {
+    let s = d;
+    if (s.walking != "walk") {
+        s.timer -= seconds;
+        if (s.walking == "slip") {
+            s.x = clamp(s.x + s.facing * slipSpeed * seconds, edge, groundWide - edge);
+        }
+        if (s.timer <= 0) {
+            if (s.walking == "down") {
+                s.x = floatX;
+                s.y = floatReach - 4;
+                s.safe = safeSeconds;
+            }
+            s.walking = "walk";
+        }
+        return s;
+    }
+    let dx = (keys.right ? 1.0 : 0.0) - (keys.left ? 1.0 : 0.0);
+    let dy = (keys.up ? 1.0 : 0.0) - (keys.down ? 1.0 : 0.0);
+    if (dx == 0 && dy == 0) {
+        return s;
+    }
+    if (dx != 0) {
+        s.facing = dx > 0 ? 1 : -1;
+    }
+    let step = walkingSpeed(s.carrying) * seconds / sqrt(dx * dx + dy * dy);
+    let nx = clamp(s.x + dx * step, edge, groundWide - edge);
+    let ny = clamp(s.y + dy * step, 4, topY);
+    // The front fence: only through the gate.
+    if ((s.y <= gardenY) != (ny <= gardenY) && (nx < gateX - gateHalf || nx > gateX + gateHalf)) {
+        ny = s.y;
+    }
+    if (ny > gardenY) {
+        nx = clamp(nx, gardenLeft + 3, gardenRight - 3);
+    }
+    let blocked = s.things.some((t) => {
+        return t.kind == "gnome" && distance(nx, ny, t.x, t.y) < gnomeSize;
+    });
+    if (!blocked) {
+        s.steps += distance(s.x, s.y, nx, ny);
+        s.x = nx;
+        s.y = ny;
+    }
+    return s;
+}
+
+// The muck, the dogs and the cats.
+function hazards(d: Doorstep, seconds: float): Doorstep {
+    let s = d;
+    for (let i = 0; i < s.things.length; i++) {
+        let t = s.things[i];
+        t.rest -= seconds;
+        t.acting -= seconds;
+        let near = distance(s.x, s.y, t.x, t.y);
+        let free = s.walking == "walk" && s.safe <= 0;
+        switch (t.kind) {
+            case "muck": {
+                if (free && t.rest <= 0 && near < muckSize) {
+                    t.seen = true;
+                    t.rest = muckRest;
+                    s = drop(s, "slip", slipSeconds, "SLIPPED IN THE MUCK!");
+                }
+            }
+            case "dog": {
+                if (!t.awake && t.rest <= 0 && near < dogWake && s.y > gardenY - 10) {
+                    t.awake = true;
+                    s = say(s, "WOOF! THE DOG'S AWAKE");
+                }
+                if (t.awake && s.y < gardenY - 6) {
+                    t.awake = false;                    // out of his garden: he gives up
+                }
+                let toX = t.awake ? s.x : t.homeX;
+                let toY = t.awake ? s.y : t.homeY;
+                let gap = distance(t.x, t.y, toX, toY);
+                if (gap > 0.5) {
+                    let move = dogSpeed * seconds > gap ? gap : dogSpeed * seconds;
+                    t.x += (toX - t.x) / gap * move;
+                    t.y += (toY - t.y) / gap * move;
+                }
+                if (t.awake && free && near < dogCatch) {
+                    t.awake = false;
+                    t.rest = dogNap;
+                    s = drop(s, "flinch", flinchSeconds, "THE DOG GOT ONE!");
+                }
+            }
+            case "cat": {
+                if (free && t.rest <= 0 && near < catReach) {
+                    t.rest = catRest;
+                    t.acting = catPounce;
+                    s = drop(s, "flinch", flinchSeconds, "THE CAT SCRATCHED YOU!");
+                }
+            }
+            default: {
+            }
+        }
+        s.things[i] = t;
+    }
+    return s;
+}
+
+// Knocked down by the traffic: everything carried is dropped.
+function traffic(d: Doorstep): Doorstep {
+    if (d.walking == "down" || d.safe > 0) {
+        return d;
+    }
+    let hit = d.cars.some((car) => {
+        let reach = lengthOf(car.kind) * carSize / 2 + 4;
+        let along = car.x - d.x;
+        let across = laneY(car.lane) - d.y;
+        return along > -reach && along < reach && across > -laneHalf && across < laneHalf;
+    });
+    if (!hit) {
+        return d;
+    }
+    return say({ ...d, smashed: d.smashed + d.carrying, carrying: 0, walking: "down", timer: downSeconds },
+               d.carrying > 0 ? "SPLAT! DROPPED THE LOT" : "SPLAT!");
+}
+
+// Space: grab a bottle at the float, or put them on the step.
+function act(d: Doorstep): Doorstep {
+    if (atFloat(d)) {
+        if (d.delivered + d.carrying >= d.wanted) {
+            return say(d, `THAT'S ENOUGH FOR NO.${d.number}`);
+        }
+        if (d.carrying >= maxCarry) {
+            return say(d, "THAT'S ALL YOU CAN CARRY");
+        }
+        if (d.floatPints > 0) {
+            return { ...d, carrying: d.carrying + 1, floatPints: d.floatPints - 1, taken: d.taken + 1 };
+        }
+        if (d.carrying == 0) {
+            return { ...d, outcome: "empty" };
+        }
+        return say(d, "THE FLOAT'S EMPTY");
+    }
+    if (atDoor(d) && d.carrying > 0) {
+        let s = { ...d, delivered: d.delivered + d.carrying, carrying: 0 };
+        if (s.delivered >= s.wanted) {
+            return say({ ...s, coinShown: s.tipped }, s.tipped ? "ALL DONE! A COIN'S BEEN LEFT" : "ALL DONE! BACK TO THE FLOAT");
+        }
+        return say(s, `${s.wanted - s.delivered} MORE FOR NO.${s.number}`);
+    }
+    return d;
+}
+
+// Out of milk: at the float with nothing, and the house still wanting.
+export function isOutOfMilk(d: Doorstep): bool {
+    return atFloat(d) && d.floatPints == 0 && d.carrying == 0 && d.delivered < d.wanted;
+}
+
+// What the round is told when the run ends.
+export function doorwork(d: Doorstep): Doorwork {
+    return { delivered: d.delivered, taken: d.taken, smashed: d.smashed, tip: d.coinTaken,
+             done: d.outcome == "done" };
+}

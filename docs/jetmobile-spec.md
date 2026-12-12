@@ -254,6 +254,44 @@ So each piece can be played before the next:
 6. More rounds and hazards.
 7. Upgrades.
 
+## Built in Tinker (12 Dec 2026)
+
+Paul, 11 Dec 2026: get Jetmobile working as a game, written in Tinker, following the rules and best practice (`docs/tinker-best-practice.md`). Built overnight while Paul was away, so the choices below are *Claude's, for Paul to check*. It replaces the C title screen of 9 Dec (`build/jetmobile-step1`, never merged).
+
+**Where:** `tinker/games/jetmobile`, a Tinker project, a folder for each job:
+
+| Folder | Its job |
+|---|---|
+| `shared/` | the 320 by 200 units, colours, drawing in units, the keys, the checks' shape |
+| `art/` | the cast as sprites; `art/cast` is made by `tools/jetmobile/tinkerart.py` from the approved sheets |
+| `week/` | the seven rounds, as records |
+| `round/` | one morning: orders, the float, the clock to 7:00, the score |
+| `dairy/` | loading crates |
+| `road/` | driving: lanes, boost and heat, crashes, the lay-by |
+| `doorstep/` | the doorstep run, tilted 3/4, sorted by depth |
+| `traffic/` | what's on the road, and drawing it |
+| `hud/` | the dashboard |
+| `title/`, `results/` | the title, Dave asking your name, and between rounds |
+| `music/` | the theme (from `music.py`, now in Tinker), a driving tune and a doorstep tune |
+
+**What plays:** the title, your name, then each day: the dairy, the road to each house, the doorstep run, back to the dairy when the float's empty, and the score. Seven days. Late at 7:00: try the day again. `open Jetmobile check` runs the checks in text.
+
+**Choices made (Claude's, for Paul to check):**
+- The road scrolls sideways (the original's way), side on, so the approved side-view art fits. The lay-by is a fourth lane beside the near one, only at the house: Down to pull in, then stop.
+- The doorstep's numbers: up to 6 bottles; each makes you 20% slower; a dog runs a little slower than you empty-handed, faster than you with three. A car knocks you down and you drop the lot; muck, a dog or a cat costs one bottle.
+- Space at the float takes one bottle a press; Space at the step puts them all down. A tip is a coin on the lawn by the step, a step off the path.
+- A crate is 4 pints; the float holds 8. A crash smashes 1, plus 1 for every 5 pints carried.
+- The clock: a minute of the round every 5 seconds, so a round has 5 minutes.
+- Rounds are records in `week/week`, not text files: a build copies only the icon and licences.
+- Traffic is drawn in Tinker in the cast's style (new art, not from a sheet). Houses are drawn in Tinker too.
+- The window is fixed at 960 by 600 points (3 points a unit), so the sprites stay sharp.
+- Dave speaks his line with VoxBox. Colin's line pops up on the title as the Jetmobile roars past. The dairy calls you by your name.
+- S hits the road from the dairy, as the nod to the original.
+
+**Not built yet:** the opening film, the fight with Hyper Dairy, birds and kids, upgrades, sound effects (there are no WAVs for it yet), a resizable window.
+
+**Tested:** every file checks and the whole game builds with Tinker's own compiler outside GS/OS (`tkbuild`, 1.16 MB of code); the cast's pictures read in Ink (`tools/svgpng.c`). **Not tested:** running it. Paul: `tools/tests/jetmobile-test.sh`.
+
 ## Not in this version
 
 - High scores saved

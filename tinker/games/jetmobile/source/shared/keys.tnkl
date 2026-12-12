@@ -1,0 +1,25 @@
+// The keys, as the game's jobs see them: main reads the keyboard once a
+// frame and hands this in, so each job only works things out.
+//
+//   Up / Down (or W / S)      change lane; on foot, walk up and down
+//   Left / Right (or A / D)   slow down and speed up; on foot, walk sideways
+//   Space                     jet boost; on foot, grab a bottle or put them down
+
+export type Keys = {
+    up: bool;           // held
+    down: bool;
+    left: bool;
+    right: bool;
+    space: bool;
+    upTap: bool;        // pressed this frame
+    downTap: bool;
+    leftTap: bool;
+    rightTap: bool;
+    spaceTap: bool;
+};
+
+// No keys at all.
+export function noKeys(): Keys {
+    return { up: false, down: false, left: false, right: false, space: false,
+             upTap: false, downTap: false, leftTap: false, rightTap: false, spaceTap: false };
+}

@@ -1,0 +1,270 @@
+// The doorstep run, drawn tilted 3/4 on (Paul's choice, 9 Dec 2026), so
+// the house fronts, the traffic and the milkman show their sides as well
+// as their tops. The road runs from corner to corner; everything is
+// sorted by depth, the nearest drawn last.
+//
+// The street itself doesn't move, so it's drawn once a house into a
+// sprite (newStreet); only the people, the animals and the traffic are
+// drawn each frame.
+
+import { Window } from "Toolbox";
+import { Canvas } from "Ink";
+import { Sprite, newSprite, drawSprite } from "Foundry";
+import { sin } from "Maths";
+import { box, dot, blob, shape, line, shaded, centred, shadowed, faded, pulse, words } from "shared/draw";
+import { unitsWide, sceneHigh, pointsPerUnit, plainFont } from "shared/screen";
+import { skyTop, skyMiddle, skyLow, tarmac, paint, pavement, kerb, lawn, lawnDark, hedge, brick, brickDark,
+         roof, windowLit, ink, cream, milk, muck, gold, goldDark, trim } from "shared/colours";
+import { Art, drawPic, drawPicTurned } from "art/art";
+import { drawVehicle } from "traffic/traffic";
+import { Doorstep, groundWide, floatX, lanes, laneY, gardenY, gardenLeft, gardenRight, gateX, gateHalf, doorY,
+         carSize, coinX, coinY, atFloat, atDoor, isOutOfMilk } from "doorstep/doorstep";
+
+// The tilt: where a point on the ground lands on the screen.
+const originX = 40.0;
+const originY = 152.0;
+const alongX = 0.94;                // a unit along the road: this far right
+const alongY = 0.10;                // and this far up
+const upX = 0.30;                   // a unit towards the house: this far left
+const upY = 0.62;                   // and this far up
+const houseLeft = 110.0;
+const houseRight = 210.0;
+const wallHigh = 34.0;              // the house's front wall, in screen units
+const colinHigh = 26.0;
+const floatHigh = 28.0;
+const bottleHigh = 6.0;
+const strideSize = 0.25;            // his bob, a step at a time
+const happyFor = 20.0;              // seconds the customer stays happy, then neutral, then cross
+
+// Where (x, y) on the ground is on the screen.
+export function screenX(x: float, y: float): float {
+    return originX + x * alongX - y * upX;
+}
+export function screenY(x: float, y: float): float {
+    return originY - x * alongY - y * upY;
+}
+
+// A patch of ground, from (x0, y0) to (x1, y1), drawn as it's tilted.
+function ground(c: Canvas, x0: float, y0: float, x1: float, y1: float, colour: int) {
+    shape(c, [screenX(x0, y0), screenY(x0, y0), screenX(x1, y0), screenY(x1, y0),
+              screenX(x1, y1), screenY(x1, y1), screenX(x0, y1), screenY(x0, y1)], colour);
+}
+
+// A flat face standing up from the ground line (x0, y) to (x1, y), from
+// `from` to `to` screen units above it.
+function wall(c: Canvas, x0: float, x1: float, y: float, from: float, to: float, colour: int) {
+    shape(c, [screenX(x0, y), screenY(x0, y) - from, screenX(x1, y), screenY(x1, y) - from,
+              screenX(x1, y), screenY(x1, y) - to, screenX(x0, y), screenY(x0, y) - to], colour);
+}
+
+// A bungalow's front, between x0 and x1 at the back of the gardens.
+function bungalow(c: Canvas, x0: float, x1: float, y: float, number: int) {
+    wall(c, x0, x1, y, 0, wallHigh, brick);
+    wall(c, x0, x1, y, 0, 3, brickDark);
+    let lx = screenX(x0, y) - 6;
+    let rx = screenX(x1, y) + 6;
+    let ly = screenY(x0, y) - wallHigh;
+    let ry = screenY(x1, y) - wallHigh;
+    shape(c, [lx, ly + 1, rx, ry + 1, rx - 10, ry - 16, lx + 10, ly - 16], roof);
+    line(c, [lx, ly + 1, rx, ry + 1], 1.2, ink);
+    let middle = (x0 + x1) / 2;
+    for (let wx of [x0 + 10, x1 - 30]) {
+        wall(c, wx, wx + 20, y, 12, 26, ink);
+        wall(c, wx + 1, wx + 19, y, 13, 25, windowLit);
+    }
+    wall(c, middle - 8, middle + 8, y, 0, 24, ink);
+    wall(c, middle - 7, middle + 7, y, 0, 23, trim);
+    if (number > 0) {
+        let px = screenX(middle, y);
+        let py = screenY(middle, y) - 29;
+        box(c, px - 7, py - 6, 14, 8, milk);
+        centred(c, px, py, `${number}`, plainFont, 7, ink);
+    }
+}
+
+// The street for one house: drawn once into a sprite the scene's size.
+export function newStreet(win: Window, d: Doorstep): Sprite, error {
+    return newSprite(win, unitsWide * pointsPerUnit, sceneHigh * pointsPerUnit, (c) => {
+        shaded(c, 0, 0, unitsWide, sceneHigh, [skyTop, skyMiddle, skyLow]);
+        ground(c, -80, 92, 380, 200, hedge);
+        bungalow(c, -60, 40, 160, 0);
+        bungalow(c, 250, 350, 152, 0);
+        ground(c, -80, -40, 380, 16, pavement);
+        ground(c, -80, 16, 380, 76, tarmac);
+        ground(c, -80, 14, 380, 17, kerb);
+        ground(c, -80, 75, 380, 78, kerb);
+        for (let l = 1; l < lanes; l++) {
+            let y = (laneY(l - 1) + laneY(l)) / 2;
+            for (let x = -60.0; x < 380; x += 24) {
+                ground(c, x, y - 0.6, x + 11, y + 0.6, paint);
+            }
+        }
+        ground(c, -80, 78, 380, gardenY, pavement);
+        ground(c, gardenLeft, gardenY, gardenRight, 150, lawn);
+        ground(c, gardenLeft, gardenY, gardenRight, gardenY + 4, lawnDark);
+        ground(c, gateX - 8, gardenY, gateX + 8, doorY, 0xFFCBBFA8);
+        ground(c, gateX - 12, doorY - 4, gateX + 12, 150, 0xFFE2D8C4);
+        bungalow(c, houseLeft, houseRight, 150, d.number);
+        // The front fence, with a gap for the gate.
+        for (let x = gardenLeft; x <= gardenRight; x += 8) {
+            if (x < gateX - gateHalf || x > gateX + gateHalf) {
+                let sx = screenX(x, gardenY);
+                let sy = screenY(x, gardenY);
+                line(c, [sx, sy, sx, sy - 7], 2.2, ink);
+                line(c, [sx, sy, sx, sy - 7], 1.2, milk);
+            }
+        }
+        for (let side of [[gardenLeft, gateX - gateHalf], [gateX + gateHalf, gardenRight]]) {
+            line(c, [screenX(side[0], gardenY), screenY(side[0], gardenY) - 5,
+                     screenX(side[1], gardenY), screenY(side[1], gardenY) - 5], 1.0, milk);
+        }
+        return none;
+    });
+}
+
+// Something to draw, and how far back it is (further back, drawn first).
+type Drawn = {
+    depth: float;
+    what: int;              // one of the four below
+    index: int;
+};
+const isCar = 0;
+const isThing = 1;
+const isColin = 2;
+const isFloat = 3;
+
+function customer(c: Canvas, d: Doorstep) {
+    let x = screenX(houseLeft + 20, 150);
+    let y = screenY(houseLeft + 20, 150) - 19;
+    dot(c, x, y, 3.6, 0xFFF1C394);
+    dot(c, x - 1.3, y - 0.6, 0.5, ink);
+    dot(c, x + 1.3, y - 0.6, 0.5, ink);
+    if (d.since < happyFor) {
+        line(c, [x - 1.6, y + 1.2, x, y + 2, x + 1.6, y + 1.2], 0.5, ink);
+    } else if (d.since < 2 * happyFor) {
+        line(c, [x - 1.4, y + 1.6, x + 1.4, y + 1.6], 0.5, ink);
+    } else {
+        line(c, [x - 1.6, y + 2.2, x, y + 1.3, x + 1.6, y + 2.2], 0.5, ink);
+        line(c, [x - 2.2, y - 2.2, x - 0.6, y - 1.5], 0.5, ink);
+        line(c, [x + 2.2, y - 2.2, x + 0.6, y - 1.5], 0.5, ink);
+    }
+}
+
+function colin(c: Canvas, art: Art, d: Doorstep) {
+    let x = screenX(d.x, d.y);
+    let y = screenY(d.x, d.y);
+    blob(c, x, y, 7, 2, 0x40000000);
+    switch (d.walking) {
+        case "down": {
+            drawPicTurned(c, art.colinShock, x, y - 4, colinHigh, 1, d.facing > 0 ? 90.0 : -90.0);
+        }
+        case "slip": {
+            drawPicTurned(c, art.colinShock, x, y, colinHigh, 1, d.facing > 0 ? 25.0 : -25.0);
+        }
+        case "flinch": {
+            drawPic(c, art.colinShout, x, y, colinHigh, 1);
+        }
+        default: {
+            let bob = sin(d.steps * strideSize);
+            let pic = d.facing > 0 ? art.colinWalk : art.colinWalkLeft;
+            drawPic(c, pic, x, y - (bob < 0 ? -bob : bob) * 1.2, colinHigh, d.safe > 0 ? 0.6 : 1.0);
+        }
+    }
+    // What he's carrying, over his head.
+    for (let i = 0; i < d.carrying; i++) {
+        let bx = x - (d.carrying - 1) * 2.6 + i * 5.2;
+        drawPic(c, d.gold ? art.goldBottle : art.bottle, bx, y - colinHigh - 1, bottleHigh, 1);
+    }
+}
+
+function hazard(c: Canvas, art: Art, d: Doorstep, i: int) {
+    let t = d.things[i];
+    let x = screenX(t.x, t.y);
+    let y = screenY(t.x, t.y);
+    switch (t.kind) {
+        case "muck": {
+            if (t.seen) {
+                blob(c, x, y, 6, 2.4, muck);
+                blob(c, x + 2, y - 0.6, 3, 1.2, 0xFF8A6438);
+            }
+        }
+        case "dog": {
+            if (t.awake) {
+                drawPic(c, d.x < t.x ? art.dogChaseLeft : art.dogChase, x, y, 16, 1);
+            } else {
+                drawPic(c, art.dogAsleep, x, y, 10, 1);
+            }
+        }
+        case "cat": {
+            if (t.acting > 0) {
+                drawPic(c, art.catScratch, x, y - 6, 15, 1);
+            } else {
+                drawPic(c, art.catSit, x, y - 6, 13, 1);
+            }
+        }
+        default: {
+            drawPic(c, art.gnomeFish, x, y, 13, 1);
+        }
+    }
+}
+
+// The run, over its street.
+export function drawDoorstep(c: Canvas, art: Art, street: Sprite, d: Doorstep, now: float) {
+    drawSprite(c, street, 0, 0, unitsWide * pointsPerUnit, sceneHigh * pointsPerUnit, 1, 0, true);
+    customer(c, d);
+    if (d.coinShown && !d.coinTaken) {
+        let cx = screenX(coinX, coinY);
+        let cy = screenY(coinX, coinY);
+        dot(c, cx, cy - 1.5, 2.2, goldDark);
+        dot(c, cx, cy - 1.8, 1.7, gold);
+    }
+    let delivered = d.delivered > 6 ? 6 : d.delivered;
+    for (let i = 0; i < delivered; i++) {
+        let bx = gateX - 6 + i * 2.4;
+        drawPic(c, d.gold ? art.goldBottle : art.bottle, screenX(bx, doorY + 1), screenY(bx, doorY + 1), bottleHigh, 1);
+    }
+    let list: Drawn[] = [{ depth: screenY(floatX, 4), what: isFloat, index: 0 },
+                         { depth: screenY(d.x, d.y), what: isColin, index: 0 }];
+    for (let i = 0; i < d.cars.length; i++) {
+        let car = d.cars[i];
+        list = [...list, { depth: screenY(car.x, laneY(car.lane)), what: isCar, index: i }];
+    }
+    for (let i = 0; i < d.things.length; i++) {
+        let t = d.things[i];
+        list = [...list, { depth: screenY(t.x, t.y) + (t.kind == "muck" ? -100.0 : 0.0), what: isThing, index: i }];
+    }
+    let sorted = list.toSorted((a, b) => {
+        return a.depth < b.depth ? -1 : (a.depth > b.depth ? 1 : 0);
+    });
+    for (let item of sorted) {
+        switch (item.what) {
+            case isCar: {
+                let car = d.cars[item.index];
+                drawVehicle(c, car.kind, screenX(car.x, laneY(car.lane)), screenY(car.x, laneY(car.lane)), carSize,
+                            car.speed < 0 ? -1 : 1, car.paint);
+            }
+            case isThing: {
+                hazard(c, art, d, item.index);
+            }
+            case isColin: {
+                colin(c, art, d);
+            }
+            default: {
+                drawPic(c, art.jetParked, screenX(floatX, 4), screenY(floatX, 4), floatHigh, 1);
+            }
+        }
+    }
+    if (d.fog) {
+        shaded(c, 0, 0, unitsWide, sceneHigh, [0xD0D8D6E0, 0x80D8D6E0, 0x20D8D6E0]);
+    }
+    if (d.saidFor > 0) {
+        shadowed(c, unitsWide / 2, 14, d.said, plainFont, 8, cream);
+    } else if (isOutOfMilk(d)) {
+        shadowed(c, unitsWide / 2, 14, "OUT OF MILK! SPACE: BACK TO THE DAIRY", plainFont, 8,
+                 faded(cream, 0.5 + pulse(now, 0.8) / 2));
+    } else if (atFloat(d) && d.delivered + d.carrying < d.wanted) {
+        shadowed(c, unitsWide / 2, 14, "SPACE: GRAB A BOTTLE", plainFont, 8, cream);
+    } else if (atDoor(d) && d.carrying > 0) {
+        shadowed(c, unitsWide / 2, 14, "SPACE: PUT THEM ON THE STEP", plainFont, 8, cream);
+    }
+}

@@ -1,0 +1,91 @@
+// The dashboard along the bottom: riveted metal and green CRT screens
+// (docs/jetmobile-spec.md, "The look"). The clock racing to 7:00, a dial
+// (LOAD at the dairy, SPEED on the road, CARRY on foot), the JET HEAT
+// bar, the milk on the float, the score, and where you're going.
+
+import { Canvas } from "Ink";
+import { cos, sin, pi } from "Maths";
+import { box, roundBox, dot, line, words, centred, faded, pulse, clamp } from "shared/draw";
+import { unitsWide, unitsHigh, sceneHigh, monoFont, plainFont } from "shared/screen";
+import { metal, metalLight, metalDark, screenBack, phosphor, phosphorDim, amber, danger, ink } from "shared/colours";
+
+// What the dashboard shows.
+export type Dash = {
+    clock: string;          // "6:05"
+    late: float;            // 0 to 1: how near 7 o'clock it is
+    dialName: string;       // "LOAD", "SPEED" or "CARRY"
+    dial: float;            // 0 to 1
+    heat: float;            // the jet, 0 to 1
+    spluttering: bool;
+    onFloat: int;           // pints
+    score: int;
+    next: string;           // "NEXT: NO.12, 60 YDS"
+};
+
+const top = sceneHigh;
+const high = unitsHigh - sceneHigh;
+const rivet = 1.1;
+
+// A green CRT screen, scanlines and all.
+function screen(c: Canvas, x: float, y: float, w: float, h: float) {
+    roundBox(c, x - 1.2, y - 1.2, w + 2.4, h + 2.4, 3, metalDark);
+    roundBox(c, x, y, w, h, 2.4, screenBack);
+    for (let sy = y + 1.5; sy < y + h; sy += 1.5) {
+        box(c, x + 1, sy, w - 2, 0.35, 0x18000000);
+    }
+}
+
+function rivets(c: Canvas, x: float, y: float, w: float, h: float) {
+    for (let p of [[x + 3, y + 3], [x + w - 3, y + 3], [x + 3, y + h - 3], [x + w - 3, y + h - 3]]) {
+        dot(c, p[0], p[1], rivet, metalDark);
+        dot(c, p[0] - 0.3, p[1] - 0.3, rivet * 0.6, metalLight);
+    }
+}
+
+export function drawHud(c: Canvas, d: Dash, now: float) {
+    box(c, 0, top, unitsWide, high, metal);
+    box(c, 0, top, unitsWide, 1.5, metalLight);
+    box(c, 0, top + 1.5, unitsWide, 0.8, metalDark);
+    rivets(c, 0, top, unitsWide, high);
+    // The clock.
+    screen(c, 10, top + 8, 52, 22);
+    words(c, 14, top + 14, "CLOCK", monoFont, 4, phosphorDim);
+    let clockColour = d.late > 0.85 ? faded(danger, 0.6 + 0.4 * pulse(now, 0.5)) : phosphor;
+    centred(c, 36, top + 27, d.clock, monoFont, 11, clockColour);
+    box(c, 10, top + 33, 52 * clamp(d.late, 0, 1), 2, d.late > 0.85 ? danger : amber);
+    // The dial.
+    let dx = 88.0;
+    let dy = top + 27.0;
+    dot(c, dx, dy, 15, metalDark);
+    dot(c, dx, dy, 13.5, screenBack);
+    for (let i = 0; i <= 10; i++) {
+        let a = pi * (0.85 + 1.3 * i / 10);
+        line(c, [dx + cos(a) * 10.5, dy + sin(a) * 10.5, dx + cos(a) * 12.5, dy + sin(a) * 12.5], 0.5,
+             i >= 8 ? amber : phosphorDim);
+    }
+    let a = pi * (0.85 + 1.3 * clamp(d.dial, 0, 1));
+    line(c, [dx, dy, dx + cos(a) * 11, dy + sin(a) * 11], 1.1, phosphor);
+    dot(c, dx, dy, 1.6, metalLight);
+    centred(c, dx, dy + 8, d.dialName, monoFont, 4, phosphorDim);
+    // The jet's heat.
+    screen(c, 112, top + 8, 60, 22);
+    words(c, 116, top + 14, "JET HEAT", monoFont, 4, phosphorDim);
+    let bars = 12;
+    for (let i = 0; i < bars; i++) {
+        let lit = float(i) < d.heat * bars;
+        let colour = i >= 9 ? danger : (i >= 6 ? amber : phosphor);
+        box(c, 116 + i * 4.4, top + 18, 3.4, 8, lit ? colour : faded(colour, 0.15));
+    }
+    if (d.spluttering) {
+        centred(c, 142, top + 36, "SPLUTTERING", monoFont, 4.5, faded(danger, pulse(now, 0.3)));
+    }
+    // The milk on the float, and the score.
+    screen(c, 180, top + 8, 54, 22);
+    words(c, 184, top + 14, "ON THE FLOAT", monoFont, 4, phosphorDim);
+    centred(c, 207, top + 27, `${d.onFloat} PINTS`, monoFont, 8, phosphor);
+    screen(c, 242, top + 8, 68, 22);
+    words(c, 246, top + 14, "SCORE", monoFont, 4, phosphorDim);
+    centred(c, 276, top + 27, `${d.score}`, monoFont, 10, phosphor);
+    // Where to.
+    centred(c, 276, top + 39, d.next, monoFont, 4.5, amber);
+}

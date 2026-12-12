@@ -1,0 +1,18 @@
+// The checks' one shape (docs/tinker-best-practice.md, "Checks"): each
+// line starts "ok" or "FAIL", then says what was checked.
+
+export function check(passed: bool, what: string): string {
+    return passed ? `ok: ${what}` : `FAIL: ${what}`;
+}
+
+// Random-looking numbers that are the same every time, for the checks.
+export function fixedRolls(count: int): float[] {
+    let out: float[] = [];
+    let x = 0.37;
+    for (let i = 0; i < count; i++) {
+        x = x * 3.7 + 0.11;
+        x = x - int(x);
+        out = [...out, x];
+    }
+    return out;
+}

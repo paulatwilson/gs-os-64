@@ -1,0 +1,88 @@
+// Checks for the doorstep run: bottles, the traffic and the hazards.
+
+import { check, fixedRolls } from "shared/checking";
+import { Keys, noKeys } from "shared/keys";
+import { RoundPlan, roundPlans } from "week/week";
+import { Order } from "round/round";
+import { Doorstep, DoorCar, Thing, newDoorstep, doorstepStep, walkingSpeed, atFloat, atDoor, isOutOfMilk, doorwork, laneY,
+         floatX, gateX, doorY, gardenY, maxCarry } from "doorstep/doorstep";
+
+const order: Order = { number: 7, pints: 3, left: 3, gold: false, tipped: true };
+
+// A quiet street: no traffic, no hazards.
+function quiet(): Doorstep {
+    let plan = roundPlans()[0];
+    let calm: RoundPlan = { ...plan, lanesBusy: 0, hazards: { muck: 0, dogs: 0, cats: 0, gnomes: 0 } };
+    return newDoorstep(order, 12, calm, fixedRolls(60));
+}
+
+function tap(d: Doorstep): Doorstep {
+    return doorstepStep(d, { ...noKeys(), spaceTap: true }, 0.02);
+}
+
+function held(d: Doorstep, keys: Keys, seconds: float): Doorstep {
+    let s = d;
+    for (let t = 0.0; t < seconds; t += 0.02) {
+        s = doorstepStep(s, keys, 0.02);
+    }
+    return s;
+}
+
+function hazard(kind: string, x: float, y: float): Thing {
+    let t: Thing = { kind: "muck", x: x, y: y, homeX: x, homeY: y, awake: false, rest: 0, seen: false, acting: 0 };
+    if (kind == "dog") {
+        t.kind = "dog";
+    } else if (kind == "cat") {
+        t.kind = "cat";
+    }
+    return t;
+}
+
+export function doorstepChecks(): string[] {
+    let d = quiet();
+    let out = [check(atFloat(d), "the run starts at the float")];
+    out = [...out, check(walkingSpeed(3) < walkingSpeed(0), "every bottle makes you slower")];
+    let one = tap(d);
+    out = [...out, check(one.carrying == 1 && one.floatPints == 11, "Space at the float grabs a bottle")];
+    let three = tap(tap(one));
+    out = [...out, check(tap(three).carrying == 3, "you can't take more than the house wants")];
+    let lots = { ...quiet(), wanted: 20 };
+    for (let i = 0; i < 10; i++) {
+        lots = tap(lots);
+    }
+    out = [...out, check(lots.carrying == maxCarry, "six bottles at most")];
+    let atGate = { ...three, x: gateX + 40, y: gardenY - 2 };
+    let fenced = held(atGate, { ...noKeys(), up: true }, 0.5);
+    out = [...out, check(fenced.y <= gardenY, "the front fence stops you, but for the gate")];
+    let atStep = { ...three, x: gateX, y: doorY };
+    out = [...out, check(atDoor(atStep), "the step is at the top of the path")];
+    let left = tap(atStep);
+    out = [...out, check(left.delivered == 3 && left.carrying == 0, "Space at the step puts the bottles down")];
+    out = [...out, check(left.coinShown && !left.coinTaken, "a tipped house leaves a coin once it's done")];
+    let rich = held(held(left, { ...noKeys(), right: true }, 0.3), { ...noKeys(), down: true }, 0.2);
+    out = [...out, check(rich.coinTaken, "the coin is picked up by walking to it")];
+    let back = { ...left, x: floatX, y: 6.0 };
+    let done = doorstepStep(back, noKeys(), 0.02);
+    out = [...out, check(done.outcome == "done", "back at the float with the house done: finished")];
+    let w = doorwork(done);
+    out = [...out, check(w.delivered == 3 && w.taken == 3 && w.done, "the round is told what was done")];
+    let parked: DoorCar = { kind: "car", lane: 1, x: 150.0, speed: 0.0, paint: 0 };
+    let inRoad = { ...three, x: 150.0, y: laneY(1), cars: [parked] };
+    let hit = doorstepStep(inRoad, noKeys(), 0.02);
+    out = [...out, check(hit.walking == "down" && hit.carrying == 0 && hit.smashed == 3,
+                         "a car knocks you down: you drop the lot")];
+    let up = held(hit, noKeys(), 2);
+    out = [...out, check(up.walking == "walk" && atFloat(up), "after being knocked down, back to the float")];
+    let mucky = { ...three, x: 200.0, y: 50.0, things: [hazard("muck", 200, 50)] };
+    let slipped = doorstepStep(mucky, noKeys(), 0.02);
+    out = [...out, check(slipped.walking == "slip" && slipped.carrying == 2 && slipped.things[0].seen,
+                         "muck is found by slipping in it, and a bottle drops")];
+    let catty = { ...three, x: gateX + 30, y: gardenY - 4, things: [hazard("cat", gateX + 30, gardenY)] };
+    out = [...out, check(doorstepStep(catty, noKeys(), 0.02).carrying == 2, "a cat's scratch drops a bottle")];
+    let doggy = { ...three, x: gateX, y: gardenY + 20, things: [hazard("dog", gateX + 30, gardenY + 30)] };
+    let chased = held(doggy, noKeys(), 1.5);
+    out = [...out, check(chased.carrying < 3, "a dog wakes, chases you and gets a bottle")];
+    let empty = { ...quiet(), floatPints: 0 };
+    out = [...out, check(isOutOfMilk(empty) && tap(empty).outcome == "empty", "out of milk: back to the dairy")];
+    return out;
+}

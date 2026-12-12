@@ -1,0 +1,154 @@
+// The town's traffic: what each kind is like, and how it's drawn, side
+// on, in the cast's style (thick ink lines, flat colours). The road and
+// the doorstep run both use it.
+
+import { Canvas } from "Ink";
+import { box, dot, blob, shape, line, words } from "shared/draw";
+import { ink, cream, trim, milk, gold } from "shared/colours";
+import { plainFont } from "shared/screen";
+
+// What can be on the road (docs/jetmobile-spec.md, "Driving").
+export type Kind = "car" | "van" | "bus" | "tractor" | "bike" | "learner" | "cow";
+
+// How long each is, in units, drawn at size 1.
+export function lengthOf(kind: Kind): float {
+    switch (kind) {
+        case "bus": { return 84; }
+        case "van": { return 50; }
+        case "tractor": { return 40; }
+        case "bike": { return 22; }
+        case "cow": { return 36; }
+        default: { return 46; }
+    }
+}
+
+// How fast each goes, in units a second; a cow stands still.
+export function speedOf(kind: Kind): float {
+    switch (kind) {
+        case "car": { return 100; }
+        case "van": { return 85; }
+        case "bus": { return 65; }
+        case "tractor": { return 38; }
+        case "bike": { return 55; }
+        case "learner": { return 45; }
+        default: { return 0; }
+    }
+}
+
+// Finned 50s paint jobs, chosen by a number.
+const paints: int[] = [0xFF3FA7A0, 0xFFE07A5F, 0xFF9AD1B9, 0xFF6C8EBF, 0xFF9C5B8E, 0xFFE9C46A];
+const glass = 0xFF9FD3E6;
+const tyre = 0xFF22212C;
+const hub = 0xFFC9C6C0;
+
+function paintOf(n: int): int {
+    let i = n < 0 ? -n : n;
+    return paints[i % paints.length];
+}
+
+// Points given across (from the middle, forwards) and up, as a vehicle
+// facing right, turned into the canvas's units for one at (x, y) facing
+// `facing` (1 right, -1 left), at `size`.
+function placed(local: float[], x: float, y: float, size: float, facing: int): float[] {
+    let out: float[] = [];
+    for (let i = 0; i + 1 < local.length; i += 2) {
+        out = [...out, x + local[i] * size * facing, y - local[i + 1] * size];
+    }
+    return out;
+}
+
+// A filled shape with an ink line round it.
+function inked(c: Canvas, points: float[], colour: int, size: float) {
+    shape(c, points, colour);
+    line(c, [...points, points[0], points[1]], 1.1 * size, ink);
+}
+
+function wheel(c: Canvas, x: float, y: float, r: float) {
+    dot(c, x, y, r, tyre);
+    dot(c, x, y, r * 0.45, hub);
+}
+
+// A vehicle (or a cow) with the middle of its underside at (x, y).
+export function drawVehicle(c: Canvas, kind: Kind, x: float, y: float, size: float, facing: int, paint: int) {
+    let s = size;
+    blob(c, x, y, lengthOf(kind) * 0.5 * s, 2.5 * s, 0x40000000);
+    switch (kind) {
+        case "bus": {
+            inked(c, placed([-42, 2, -42, 30, 40, 30, 42, 26, 42, 2], x, y, s, facing), cream, s);
+            inked(c, placed([-42, 2, -42, 10, 42, 10, 42, 2], x, y, s, facing), trim, s);
+            for (let i = 0; i < 6; i++) {
+                let wx = -36.0 + i * 12;
+                shape(c, placed([wx, 15, wx, 25, wx + 9, 25, wx + 9, 15], x, y, s, facing), glass);
+            }
+            let w1 = placed([-28, 2, 28, 2], x, y, s, facing);
+            wheel(c, w1[0], w1[1], 5 * s);
+            wheel(c, w1[2], w1[3], 5 * s);
+        }
+        case "van": {
+            let body = paintOf(paint);
+            inked(c, placed([-25, 3, -25, 24, 10, 24, 14, 16, 25, 13, 25, 3], x, y, s, facing), body, s);
+            shape(c, placed([11, 15, 14, 22, 18, 15], x, y, s, facing), glass);
+            let w = placed([-15, 2, 16, 2], x, y, s, facing);
+            wheel(c, w[0], w[1], 4.5 * s);
+            wheel(c, w[2], w[3], 4.5 * s);
+        }
+        case "tractor": {
+            inked(c, placed([-14, 6, -14, 16, 4, 16, 6, 24, 14, 24, 14, 12, 20, 10, 20, 4], x, y, s, facing),
+                  0xFF4E9A4A, s);
+            shape(c, placed([7, 15, 7, 22, 12, 22, 12, 15], x, y, s, facing), glass);
+            line(c, placed([16, 11, 16, 30], x, y, s, facing), 1.6 * s, ink);
+            let w = placed([-8, 9, 15, 4], x, y, s, facing);
+            wheel(c, w[0], w[1], 9 * s);
+            wheel(c, w[2], w[3], 4 * s);
+        }
+        case "bike": {
+            let w = placed([-8, 4, 8, 4], x, y, s, facing);
+            dot(c, w[0], w[1], 4 * s, ink);
+            dot(c, w[0], w[1], 3 * s, 0xFFCFC8B8);
+            dot(c, w[2], w[3], 4 * s, ink);
+            dot(c, w[2], w[3], 3 * s, 0xFFCFC8B8);
+            line(c, placed([-8, 4, 0, 4, 6, 12, -3, 12, 0, 4], x, y, s, facing), 1.2 * s, trim);
+            line(c, placed([-1, 14, 1, 24], x, y, s, facing), 3.2 * s, 0xFF3D6AA8);
+            line(c, placed([1, 22, 6, 13], x, y, s, facing), 1.4 * s, 0xFFF1C394);
+            let head = placed([2, 28], x, y, s, facing);
+            dot(c, head[0], head[1], 3.2 * s, 0xFFF1C394);
+            shape(c, placed([-1, 29, 5, 29, 4, 32, 0, 32], x, y, s, facing), trim);
+            inked(c, placed([-7, 12, -2, 12, -2, 17, -7, 17], x, y, s, facing), milk, s);   // the papers
+        }
+        case "cow": {
+            blob(c, x, y - 12 * s, 15 * s, 7 * s, ink);
+            blob(c, x, y - 12 * s, 14 * s, 6 * s, milk);
+            blob(c, x - 5 * s * facing, y - 13 * s, 4 * s, 3 * s, ink);
+            blob(c, x + 6 * s * facing, y - 10 * s, 3 * s, 2.5 * s, ink);
+            for (let leg of [-10.0, -5.0, 6.0, 11.0]) {
+                line(c, placed([leg, 7, leg, 0], x, y, s, facing), 2 * s, ink);
+            }
+            let head = placed([17, 15], x, y, s, facing);
+            blob(c, head[0], head[1], 5 * s, 4 * s, ink);
+            blob(c, head[0], head[1], 4 * s, 3.2 * s, milk);
+            let nose = placed([20, 13], x, y, s, facing);
+            blob(c, nose[0], nose[1], 2.4 * s, 2 * s, 0xFFF2A0A8);
+            blob(c, x, y - 5 * s, 3 * s, 2 * s, 0xFFF2A0A8);
+        }
+        default: {
+            // A car with fins; a learner is one with L plates.
+            let body = paintOf(paint);
+            inked(c, placed([-23, 4, -23, 11, -21, 15, -15, 12, -9, 20, 8, 20, 13, 12, 23, 10, 23, 4],
+                            x, y, s, facing), body, s);
+            shape(c, placed([-7, 13, -5, 18, 6, 18, 10, 13], x, y, s, facing), glass);
+            line(c, placed([-21, 8, 21, 8], x, y, s, facing), 0.8 * s, hub);
+            let w = placed([-13, 3, 13, 3], x, y, s, facing);
+            wheel(c, w[0], w[1], 4 * s);
+            wheel(c, w[2], w[3], 4 * s);
+            let lamp = placed([22, 8], x, y, s, facing);
+            dot(c, lamp[0], lamp[1], 1.4 * s, gold);
+            if (kind == "learner") {
+                for (let at of [-19.0, 17.0]) {
+                    let p = placed([at, 16], x, y, s, facing);
+                    box(c, p[0] - 2.5 * s, p[1] - 2.5 * s, 5 * s, 5 * s, milk);
+                    let w2 = words(c, p[0] - 1.6 * s, p[1] + 2 * s, "L", plainFont, 5 * s, trim);
+                }
+            }
+        }
+    }
+}
