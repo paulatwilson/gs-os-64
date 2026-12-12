@@ -81,6 +81,9 @@ static struct figure people_figs[FIGURES];   /* the people in rooms, by key, as 
 static int talker = -1;                   /* the person in this room who's talking (room's people[]) */
 static u32 talk_until;
 static ink_picture *fish[FISH];
+static void move_people(int dt);
+static void drop_soot(void);
+static int soot_count;
 static bool fish_tried;
 
 /* ---- small things the world needs ---- */
@@ -153,6 +156,8 @@ static void enter_room(int n, float x, float y)
     room_now = n;
     talker = -1;
     struct room *r = &rooms[n];
+    for (int i = 0; i < r->person_count; i++)
+        r->people[i].placed = false;
     place_evelyn(x < 0 ? ev_x : x, y < 0 ? ev_y : y);
     target_on = false;
     theme_pick(GAME, r->music[0] ? r->music : "Village");
@@ -170,6 +175,7 @@ static void new_game(void)
     memset(visited, 0, sizeof visited);
     carrying[ITEM_KIT] = carrying[ITEM_PENCIL] = true;
     score = 0;
+    soot_count = 0;
     typed_len = 0;
     typed[0] = 0;
     view = 0;
@@ -381,6 +387,10 @@ static void respond(void)
         return tell("You're fond of it, but not that fond.");
     case V_TELL:
         return tell("You say it out loud. Nothing happens, but you feel better.");
+    case V_LIGHT:
+        return tell(carrying[ITEM_MATCHES] ? "A fire in the right place is a comfort. Anywhere else, it's a story in the "
+                                             "parish magazine."
+                                           : "You've nothing to light it with.");
     case V_USE:
         return tell("Try saying what you'd like to do with it.");
     default:
@@ -505,6 +515,8 @@ static void walk_by(float dx, float dy, int dt)
     else
         moved = false;
     walking = moved;
+    if (moved)
+        flags[F_SAT] = false;                     /* up out of the armchair */
     if (!moved) {
         if (target_on && route_at + 1 < route_len)
             route_at++;
@@ -557,6 +569,10 @@ static void tick(int dt)
         door_at = door_at + swing > door_to ? door_to : door_at + swing;
     else
         door_at = door_at - swing < door_to ? door_to : door_at - swing;
+    if (scene == PLAY) {
+        move_people(dt);
+        drop_soot();
+    }
     if (scene != PLAY || message[0])
         return;
     /* Ambient sounds: birds where there are birds, fish in the pond. */
@@ -918,6 +934,12 @@ static const ink_picture *read_frame(struct figure *f, int act, int v, int n)
         else
             snprintf(path, sizeof path, "%s/Pictures/%s-%s-%s-%d.svg", package, f->key, act_names[act], view_names[v], n);
         f->frame[act][v][n] = ink_open_picture(path, why, sizeof why);
+        if (f->frame[act][v][n] && !f->w) {           /* its size from its first frame: 0.375 units a cm */
+            float w, h;
+            ink_picture_size(f->frame[act][v][n], &w, &h);
+            f->w = w * .375f, f->h = h * .375f;
+            f->foot_x = f->w / 2, f->foot_y = f->h - 4.5f;   /* feet 12 cm up from the bottom, in the middle */
+        }
     }
     return f->frame[act][v][n];
 }
@@ -1097,8 +1119,7 @@ static struct figure *person_figure(const char *key)
     for (int i = 0; i < FIGURES; i++)
         if (!people_figs[i].key[0]) {
             struct figure *f = &people_figs[i];
-            strlcpy(f->key, key, sizeof f->key);
-            f->w = 48, f->h = 72, f->foot_x = 24, f->foot_y = 67.5f;
+            strlcpy(f->key, key, sizeof f->key);       /* its size comes with its first frame */
             return f;
         }
     return NULL;
@@ -1113,32 +1134,196 @@ static int view_named(const char *name)
 static bool person_here(const struct person *o) { return !o->flag[0] || flag_set(o->flag); }
 /* Idling, or talking while she's spoken to; facing their own way, or
  * Evelyn when she's near. */
+static const struct run *person_run(const struct room *r, const struct person *o)
+{
+    for (int k = 0; k < r->run_count; k++)
+        if (!strcmp(r->runs[k].key, o->key) && r->runs[k].path.n > 1 && (!r->runs[k].flag[0] || flag_set(r->runs[k].flag)))
+            return &r->runs[k];
+    return NULL;
+}
+/* Each frame: someone running round their run, or walking back to their
+ * own place when it stops. */
+static void move_people(int dt)
+{
+    struct room *r = &rooms[room_now];
+    for (int i = 0; i < r->person_count; i++) {
+        struct person *o = &r->people[i];
+        if (!person_here(o)) {
+            o->placed = false;
+            continue;
+        }
+        const struct run *u = person_run(r, o);
+        if (!o->placed) {
+            o->placed = true;
+            o->at_x = u ? u->path.x[0] : o->x, o->at_y = u ? u->path.y[0] : o->y;
+            o->route_at = 1;
+            o->view_now = view_named(o->view);
+        }
+        if (u && o->route_at >= u->path.n)
+            o->route_at = 0;
+        float tx = u ? u->path.x[o->route_at] : o->x, ty = u ? u->path.y[o->route_at] : o->y;
+        float dx = tx - o->at_x, dy = (ty - o->at_y) / 0.55f, len = sqrtf(dx * dx + dy * dy);
+        if (len < 1.5f) {
+            if (u)
+                o->route_at = (o->route_at + 1) % u->path.n;
+            else
+                o->moving = false, o->at_x = o->x, o->at_y = o->y;
+            continue;
+        }
+        float sc = depth_scale(r, o->at_y), step = (u ? 52.0f : 26.0f) * sc * (float)dt / 1000.0f;
+        if (step > len)
+            step = len;
+        o->at_x += dx / len * step, o->at_y += dy / len * step * 0.55f;
+        o->walked += step / sc;
+        o->moving = true;
+        o->view_now = ((int)floorf(atan2f(dx, dy) / 0.7853982f + 0.5f) + VIEWS) % VIEWS;
+    }
+}
+/* Idling, talking while she's spoken to, or running; facing their own
+ * way, or Evelyn when she's near. */
 static void draw_person(int i)
 {
     struct room *r = &rooms[room_now];
     struct person *o = &r->people[i];
     struct figure *f = person_figure(o->key);
-    if (!f)
+    if (!f || !o->placed)
         return;
-    float sc = depth_scale(r, o->y), dx = ev_x - o->x, dy = ev_y - o->y;
+    float sc = depth_scale(r, o->at_y), dx = ev_x - o->at_x, dy = ev_y - o->at_y;
+    float keep = person_run(r, o) || o->moving ? r->s1 * 1.1f : sc;   /* one size kept, whatever the depth */
+    ellipse(o->at_x, PIC_Y + o->at_y, 9 * sc, 2.2f * sc, 0x40140c06);
+    if (o->moving) {
+        draw_figure(f, WALK, o->view_now, 1 + (int)(elapsed / 60) % STEPS, o->at_x, o->at_y, sc, keep, 1);
+        return;
+    }
     int v = view_named(o->view);
     if (dx * dx + dy * dy * 4 < 70 * 70)
         v = ((int)floorf(atan2f(dx, dy) / 0.7853982f + 0.5f) + VIEWS) % VIEWS;
     bool talking = i == talker && message[0] && elapsed < talk_until;
     int n = 1 + (int)((elapsed + (u32)i * 470) / (talking ? 110 : 170)) % 8;
-    ellipse(o->x, PIC_Y + o->y, 9 * sc, 2.2f * sc, 0x40140c06);
-    draw_figure(f, talking ? TALK : IDLE, v, n, o->x, o->y, sc, sc, 1);
+    draw_figure(f, talking ? TALK : IDLE, v, n, o->at_x, o->at_y, sc, keep, 1);
 }
+/* What someone shouts as they run (their shout = line), over their head. */
+static void shouting(void)
+{
+    struct room *r = &rooms[room_now];
+    for (int i = 0; i < r->person_count && !message[0]; i++) {
+        struct person *o = &r->people[i];
+        if (!o->shouts || !o->moving || !person_run(r, o))
+            continue;
+        int lines = 1;
+        for (const char *p = o->shouts; *p; p++)
+            lines += *p == '|';
+        int pick = (int)(elapsed / 2200) % lines;
+        if ((elapsed % 2200) > 1700)
+            continue;                              /* a breath between shouts */
+        const char *p = o->shouts;
+        for (int k = 0; k < pick; k++)
+            p = strchr(p, '|') + 1;
+        while (*p == ' ')
+            p++;
+        char line[64];
+        int n = 0;
+        while (p[n] && p[n] != '|' && n < 63)
+            line[n] = p[n], n++;
+        while (n && line[n - 1] == ' ')
+            n--;
+        line[n] = 0;
+        float sc = depth_scale(r, o->at_y), w = text_w(line, 6), x = o->at_x - w / 2, y = PIC_Y + o->at_y - 34 * sc;
+        if (x < 4)
+            x = 4;
+        if (x + w > GAME_W - 4)
+            x = GAME_W - 4 - w;
+        rbox(x - 2.4f, y - 6.2f, w + 4.8f, 8.4f, 1.6f, 0xd81a1412);
+        text(x, y, line, 6, 0xffffd890);
+    }
+}
+/* ---- Bramble Cottage: the fire, soot, the room's light ---- */
+/* A flame: a tongue from (x, base) up to its tip, h tall, swaying. */
+static void flame(float x, float base, float w, float h, float sway, u32 colour)
+{
+    if (!path || h < .5f)
+        return;
+    ink_clear_path(path);
+    ink_move_to(path, pt_x(x - w), pt_y(base));
+    ink_cubic_to(path, pt_x(x - w), pt_y(base - h * .5f), pt_x(x + sway - w * .3f), pt_y(base - h * .82f),
+                 pt_x(x + sway), pt_y(base - h));
+    ink_cubic_to(path, pt_x(x + sway + w * .3f), pt_y(base - h * .82f), pt_x(x + w), pt_y(base - h * .5f),
+                 pt_x(x + w), pt_y(base));
+    ink_close(path);
+    ink_fill_path(d.c, path, colour);
+}
+/* The fire in the grate, (x, y) the middle of its floor: a glow, nine
+ * tongues of flame in three colours, each flickering to its own beat,
+ * and sparks going up the chimney. */
+static void hearth_fire(float x, float y)
+{
+    float t = (float)elapsed / 1000.0f, b = PIC_Y + y - 3;
+    ellipse(x, b - 4, 24, 13, alpha(0xffff7a20, .30f + .08f * sinf(t * 13.0f)));
+    static const u32 colours[3] = {0xffd8461a, 0xfff08a28, 0xffffde7a};
+    for (int layer = 0; layer < 3; layer++)
+        for (int i = 0; i < 9; i++) {
+            float u = (float)(i - 4) / 4.0f, au = fabsf(u);
+            float flick = .74f + .18f * sinf(t * (7.0f + (float)i * 1.3f) + (float)i * 2.1f) + .08f * sinf(t * 19.0f + (float)i);
+            float h = (17.0f - au * 8.0f) * flick * (layer == 0 ? 1.0f : layer == 1 ? .66f : .36f);
+            float w = (4.4f - au * 1.4f) * (layer == 0 ? 1.0f : layer == 1 ? .7f : .45f);
+            float sway = sinf(t * 5.0f + (float)i * 1.7f) * 2.2f * (1 - au * .4f);
+            flame(x + u * 13.0f + sinf(t * 3.1f + (float)i) * .8f, b, w, h, sway, colours[layer]);
+        }
+    for (int i = 0; i < 6; i++) {                                   /* sparks */
+        u32 h = hash((u32)i * 131u);
+        float f = (float)((elapsed + h % 1500) % 1500) / 1500.0f;
+        float sx = x - 10 + (float)(h % 20) + sinf(f * 9 + (float)i) * 2, sy = b - 6 - f * 34;
+        dot(sx, sy, .5f, alpha(0xffffd060, 1 - f));
+    }
+}
+/* Soot the Hob drops as he runs: marks on the floor, and a puff from
+ * each as it lands. */
+enum { SOOT = 48 };
+static struct { float x, y, r; u32 at; } soot[SOOT];
+static int soot_count;
+static u32 soot_next;
+static void drop_soot(void)
+{
+    struct room *r = &rooms[room_now];
+    if (room_now != 6 || elapsed < soot_next)
+        return;
+    for (int i = 0; i < r->person_count; i++) {
+        struct person *o = &r->people[i];
+        if (person_here(o) && o->moving && person_run(r, o)) {
+            int k = soot_count < SOOT ? soot_count++ : (int)(hash(elapsed) % SOOT);
+            soot[k].x = o->at_x + (float)(hash(elapsed + 7) % 9) - 4, soot[k].y = o->at_y + 1;
+            soot[k].r = 2.2f + (float)(hash(elapsed + 3) % 30) / 10.0f;
+            soot[k].at = elapsed;
+            soot_next = elapsed + 260;
+        }
+    }
+}
+static void soot_marks(void)
+{
+    for (int i = 0; i < soot_count; i++) {
+        float s = depth_scale(&rooms[room_now], soot[i].y);
+        ellipse(soot[i].x, PIC_Y + soot[i].y, soot[i].r * s, soot[i].r * .32f * s, 0x501a1416);
+        u32 age = elapsed - soot[i].at;
+        if (age < 900) {                                            /* the puff */
+            float f = (float)age / 900.0f;
+            ellipse(soot[i].x + f * 3, PIC_Y + soot[i].y - 3 - f * 14, (2 + f * 4) * s, (1.6f + f * 3) * s, alpha(0xff3a3436, .5f * (1 - f)));
+        }
+    }
+}
+/* Cold blue over everything until the fire's lit; then firelight. */
+static void room_light(void)
+{
+    if (!flags[F_FIRE]) {
+        box(0, PIC_Y, GAME_W, PIC_H, alpha(0xff2a4670, .16f));
+        return;
+    }
+    float t = (float)elapsed / 1000.0f;
+    ellipse(256, PIC_Y + 118, 180, 80, alpha(0xffff9a40, .07f + .025f * sinf(t * 11.0f) + .015f * sinf(t * 23.0f)));
+}
+
 static bool front_shown(const struct front *f)
 {
-    if (f->flag[0] && !flag_set(f->flag))
-        return false;
-    usize n = strlen(f->name);
-    if (n > 7 && !strcmp(f->name + n - 7, "-briars"))
-        return !flags[F_TOLL];
-    if (n > 7 && !strcmp(f->name + n - 7, "-parted"))
-        return flags[F_TOLL];
-    return true;
+    return !f->flag[0] || flag_set(f->flag);         /* the briars: !toll; the parted briars: toll */
 }
 
 /* ---- the frame around it all: status bar, parser line, the box ---- */
@@ -1300,9 +1485,21 @@ static void draw_play(void)
         forgot_at = elapsed;
     }
     backdrop(r->background, room_now, PIC_Y, PIC_H);
+    /* Front pieces with baseline 0 lie on the floor or the wall: always
+     * behind everyone, and under the room's own life (the fire over the
+     * logs in the grate). */
+    for (int i = 0; i < r->front_count; i++) {
+        struct front *f = &r->fronts[i];
+        if (f->base <= 0 && front_shown(f))
+            picture(f->pic, f->x, PIC_Y + f->y, f->w, f->h, false, f->w, f->h, 1);
+    }
     /* life behind her */
-    if (room_now == 1)
-        smoke(144, 12);
+    if (room_now == 1 && flags[F_FIRE])
+        smoke(142, 3);
+    if (room_now == 6 && flags[F_FIRE])
+        hearth_fire(256, 115);
+    if (room_now == 6)
+        soot_marks();
     if (room_now == 3)
         church_clock();
     if (room_now == 4)
@@ -1318,11 +1515,11 @@ static void draw_play(void)
     struct { float y; int kind, i; } order[MAX_FRONTS + MAX_PEOPLE + 1];
     int n = 0;
     for (int i = 0; i < r->front_count; i++)
-        if (front_shown(&r->fronts[i]))
+        if (r->fronts[i].base > 0 && front_shown(&r->fronts[i]))
             order[n].y = r->fronts[i].base - 0.01f, order[n].kind = 0, order[n++].i = i;
     for (int i = 0; i < r->person_count; i++)
         if (person_here(&r->people[i]))
-            order[n].y = r->people[i].y, order[n].kind = 1, order[n++].i = i;
+            order[n].y = r->people[i].at_y, order[n].kind = 1, order[n++].i = i;
     order[n].y = ev_y, order[n].kind = 2, order[n++].i = 0;
     for (int i = 1; i < n; i++)                    /* a handful: insertion sort */
         for (int j = i; j > 0 && order[j].y < order[j - 1].y; j--) {
@@ -1338,10 +1535,13 @@ static void draw_play(void)
         else
             draw_evelyn();
     }
+    shouting();
     if (room_now == 2)
         pub_sign();
     if (room_now == 5)
         mist_bands();
+    if (room_now == 6)                             /* the room's light: cold blue, or firelight */
+        room_light();
     if (room_now != 2 && room_now != 6)
         falling_leaves(room_now == 5 ? 14 : 7, room_now == 3 ? 20 : 0, room_now == 3 ? 200 : GAME_W, 10);
     if (fade > 0) {

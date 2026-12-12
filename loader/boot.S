@@ -3,6 +3,7 @@
 .section .text.boot
 .global _start
 _start:
+    mov     x19, x0                 // what we were started with: a device tree, if any
     // Only core 0 loads the system.
     mrs     x1, mpidr_el1
     and     x1, x1, #0xff
@@ -31,17 +32,21 @@ _start:
     str     xzr, [x0], #8
     b       5b
 
-6:  bl      loader_main
+6:  mov     x0, x19
+    bl      loader_main
 7:  wfe
     b       7b
 
-// Jump to the kernel: x0 = entry address. Never returns.
+// Jump to the kernel: x0 = entry address, x1 = the device tree, which
+// the kernel gets in x0. Never returns.
 .global loader_jump
 loader_jump:
     ic      iallu
     dsb     sy
     isb
-    br      x0
+    mov     x2, x0
+    mov     x0, x1
+    br      x2
 
 .section .bss
 .balign 16

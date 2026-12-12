@@ -33,7 +33,8 @@ struct elf64_phdr {
 #define PT_LOAD       1
 #define EM_AARCH64    183
 
-extern void loader_jump(u64 entry) __attribute__((noreturn));
+/* `device_tree` goes to the kernel as it came to us (the kernel checks it). */
+extern void loader_jump(u64 entry, u64 device_tree) __attribute__((noreturn));
 
 static struct gsfs fs;
 
@@ -44,7 +45,7 @@ static void fail(const char *why)
         __asm__ volatile("wfe");
 }
 
-void loader_main(void)
+void loader_main(u64 device_tree)
 {
     hal_console_init();
     kprintf("\n  " C_GREY "GS/OS 64 boot loader" C_RESET "\n");
@@ -85,5 +86,5 @@ void loader_main(void)
 
     kprintf("  Loaded /%s/%s (%lu KB)\n", gsfs_volume_name(&fs), KERNEL_PATH,
             kernel.e.data.size / 1024);
-    loader_jump(eh->entry);
+    loader_jump(eh->entry, device_tree);
 }

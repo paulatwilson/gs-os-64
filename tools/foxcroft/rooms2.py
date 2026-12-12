@@ -1088,7 +1088,6 @@ def room5():
     sign_text(s, 'TOLL', tx - .6, tb - 24.4, 5.2, dk(st, .6), sw=.8, centre=True)
     sign_text(s, 'TOLL', tx - .9, tb - 24.7, 5.2, lit(st, .4), sw=.25, centre=True)
     sign_text(s, 'ONE TRUE THING', tx - .4, tb - 16.6, 1.5, dk(st, .55), sw=.26, centre=True)
-    sign_text(s, 'OR ONE GOOD BISCUIT', tx - .4, tb - 13.6, 1.3, dk(st, .55), sw=.24, centre=True)
     sc.fade(0, 170, RW, 22, '#20100a', .34, up=True)
     sc.vignette(.32)
 
@@ -1100,7 +1099,40 @@ def room5():
     near = R.piece('beech', 164, -6, 48, 184, 172)
     near.s.ellipse(196, 173, 20, 2.6, SHADOW, .3)
     beech(near, 188, 173, 17, top=-10)
+    # fallen beech, sawn into logs and stacked by somebody tidy: gone once she takes them
+    lp = R.piece('logpile', 98, 144, 38, 20, 160)
+    log_pile(lp, 117, 159.4)
     return R
+
+
+def log(sc, x, y, ln, r, ang=0.0, bark='#7a5a40', wood='#e8c890'):
+    """A sawn log lying across the view: bark along it, its cut end towards us
+    (on the left), lit from the upper left."""
+    s = sc.s
+    ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    def p(u, v):
+        return (x + u * ca - v * sa, y + u * sa + v * ca)
+    body = [p(0, -r), p(ln, -r), p(ln + r * .3, 0), p(ln, r), p(0, r)]
+    s.path(poly_d(body), s.linear([(0, lit(bark, .3)), (.45, bark), (1, dk(bark, .45))], *p(0, -r), *p(0, r), user=True),
+           stroke=ink(bark), sw=.3)
+    for k in range(3):                                                         # bark ridges
+        v = -r * .5 + k * r * .5
+        a_, b_ = p(r * .6, v), p(ln - r * .2, v + r * .1)
+        s.line(a_[0], a_[1], b_[0], b_[1], dk(bark, .5), .2, .6)
+    cx, cy = p(0, 0)
+    s.ellipse(cx, cy, r * .55, r, s.radial([(0, lit(wood, .2)), (.7, wood), (1, dk(wood, .3))], cx - r * .2, cy - r * .3, r * 1.2, user=True),
+              stroke=ink(bark), sw=.3)
+    for k in (.35, .65):
+        s.ellipse(cx, cy, r * .55 * k, r * k, None, stroke=dk(wood, .25), sw=.15)
+
+
+def log_pile(sc, x, base):
+    """Five or six logs, stacked two rows high, x the middle, base the ground."""
+    s = sc.s
+    s.ellipse(x + 2, base, 19, 2.4, SHADOW, .32)
+    for i, (dx, row, ln, r) in enumerate(((-14, 0, 20, 2.9), (-7, 0, 19, 3.1), (0.5, 0, 20, 2.8), (8, 0, 18, 3),
+                                           (-10.5, 1, 19, 2.7), (-3, 1, 20, 2.9), (4.5, 1, 18, 2.6))):
+        log(sc, x + dx, base - r - row * 5.2, ln * .55, r, ang=-8 + i * 2.2)
 
 
 # ------------------------------------------------------------------ room 6: inside Bramble Cottage
@@ -1142,7 +1174,7 @@ def room6():
     # the back wall, limewashed, warm in the lamplight
     s.rect(0, 0, RW, 120, s.linear([(0, dk(WALL, .28)), (.3, WALL), (1, dk(WALL, .08))], 0, 0, 0, 120, user=True))
     s.rect(0, 0, RW, 120, s.linear([(0, DARK, .3), (.12, DARK, 0), (.9, DARK, 0), (1, DARK, .3)], 0, 0, RW, 0, user=True))
-    s.circle(262, 96, 120, s.radial([(0, '#ffb85a', .5), (1, '#ffb85a', 0)], 262, 96, 120, user=True))       # the fire's glow
+    s.circle(262, 96, 120, s.radial([(0, '#9ab8d8', .16), (1, '#9ab8d8', 0)], 262, 96, 120, user=True))      # cold light off the hearth
     # the floor: flagstones, going back
     fl = 'M-5,118 L390,118 L390,192 L-5,192 Z'
     path_ground(sc, fl, dk(FLOOR, .12), FLOOR, 118, 192)
@@ -1236,23 +1268,24 @@ def room6():
     op = f'M{hx + 12},118 L{hx + 12},72 Q{hx + hw / 2},60 {hx + hw - 12},72 L{hx + hw - 12},118 Z'
     s.path(op, s.linear([(0, '#140c0a'), (.7, '#2a1610'), (1, '#4a2414')], 0, 60, 0, 118, user=True), stroke='#0e0806', sw=.5)
     inner, lay = sc.clipped(op)
-    inner.ellipse(hx + hw / 2, 112, 34, 26, inner.radial([(0, '#ff9a3a', .9), (.5, '#e8521c', .45), (1, '#e8521c', 0)]))
+    inner.ellipse(hx + hw / 2, 116, 30, 10, inner.radial([(0, '#3a3030', .6), (1, '#3a3030', 0)]))
     for k in range(7):                                                         # sooty bricks at the back
         inner.line(hx + 14, 76 + k * 6, hx + hw - 14, 76 + k * 6, '#3a2018', .4, .6)
     lay()
     fx, fy = hx + hw / 2, 115
-    for lx, ln, a in ((-13, 26, 4), (-10, 24, -5), (-2, 20, 12)):
-        g_ = Svg(RW, RH)
-        g_.rect(fx + lx, fy - 4.6, ln, 4.6, g_.linear([(0, '#6a4428'), (1, '#2a180e')], 0, fy - 4.6, 0, fy, user=True), rx=2, stroke='#1a0e08', sw=.3)
-        s.group(g_, f'rotate({a} {fx} {fy})')
-    for (ox, hh, ww, c) in ((-8, 20, 7, '#e8521c'), (3, 26, 9, '#f0701c'), (-2, 17, 6, '#f8a030'), (8, 14, 5, '#e8521c'), (1, 11, 4, '#ffd860'), (-5, 8, 3, '#ffe890')):
-        s.path(f'M{f(fx + ox - ww / 2)},{f(fy - 3)} Q{f(fx + ox - ww * .7)},{f(fy - hh * .5)} {f(fx + ox + ww * .1)},{f(fy - hh)} Q{f(fx + ox + ww * .8)},{f(fy - hh * .45)} {f(fx + ox + ww / 2)},{f(fy - 3)} Z', c, .92)
+    # the grate: iron fire-dogs, and last night's ash, grey and cold
+    for dx in (-16, 16):
+        s.rect(fx + dx - 1.2, fy - 7, 2.4, 9, sc.across('#3a3436', fx + dx - 1.2, fx + dx + 1.2), rx=.6, stroke='#141012', sw=.25)
+        s.circle(fx + dx, fy - 7.6, 1.6, sc.ball('#3a3436', fx + dx, fy - 7.6, 1.6), stroke='#141012', sw=.2)
+    s.rect(fx - 17, fy - 2.4, 34, 1.6, '#2a2426', rx=.5)
+    s.path(f'M{fx - 18},{fy + 2.6} Q{fx - 10},{fy - 3.4} {fx},{fy - 3.8} Q{fx + 11},{fy - 3.2} {fx + 18},{fy + 2.6} Z',
+           s.linear([(0, '#a8a29c'), (1, '#6a6462')], 0, fy - 4, 0, fy + 2.6, user=True), stroke='#5a5452', sw=.25)
+    for k in range(9):
+        s.circle(fx - 12 + k * 3, fy - 1 + (k % 3) * .6, .5 + (k % 2) * .3, '#3a3232', .6)
     s.line(fx, 58, fx, 86, '#1a1418', .8)                                      # the pot-hook and kettle
     s.path(f'M{fx - 7},{94} Q{fx - 8.6},{87} {fx},{86} Q{fx + 8.6},{87} {fx + 7},{94} Q{fx},{97.4} {fx - 7},{94} Z', sc.ball('#3a3a44', fx, 90, 9), stroke='#141418', sw=.4)
     s.path(f'M{fx + 6.4},{90} q5,-1 6.6,-5', None, stroke='#2a2a30', sw=1.4)
     s.path(f'M{fx - 5},{87} Q{fx},{80} {fx + 5},{87}', None, stroke='#2a2a30', sw=.8)
-    for k in range(3):
-        s.circle(fx + 14 + k * 2.4, 82 - k * 4.4, 1.6 + k * .9, '#f4f0e8', .4 - k * .1)
     # the mantel: a clock, candlesticks, a toby jug, a letter she hasn't answered
     my_ = 50
     s.rect(fx - 7, my_ - 13, 14, 13, sc.across('#6a3a2a', fx - 7, fx + 7), rx=1.4, stroke=ink('#6a3a2a'), sw=.35)
@@ -1333,6 +1366,9 @@ def room6():
         dp = R.piece(f'door-{i}', 38, 50, 42, 70, 0)
         garden_through(dp, D['x'], D['top'], D['bottom'], D['w'])
         door_leaf(dp, D['x'] + D['w'], D['top'], D['bottom'], D['w'], ang, '#2f6a50', horizon=80, hinge_left=False)
+    gp = R.piece('logs', 236, 100, 40, 18, 0)                                  # laid in the grate (the game draws the fire over them)
+    for dx, row, ln, r, a in ((-15, 0, 15, 2.6, -6), (-3, 0, 16, 2.8, 5), (-9, 1, 15, 2.5, -2)):
+        log(gp, 256 + dx, 115 - r - row * 4.4, ln, r, ang=a, bark='#6a4a34')
     lp = R.piece('doorlight', 40, 116, 96, 56, 0)                              # daylight across the flags, when the door is open
     lp.s.path(f"M{D['x']},118.6 L{D['x'] + D['w']},118.6 L{D['x'] + D['w'] + 50},168 L{D['x'] + 10},168 Z",
               lp.s.linear([(0, '#fff2c8', .55), (1, '#fff2c8', 0)], 0, 118, 0, 168, user=True))

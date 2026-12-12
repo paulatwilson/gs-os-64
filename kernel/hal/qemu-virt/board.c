@@ -4,6 +4,7 @@
 #include "hal.h"
 #include "board.h"
 #include "arch.h"
+#include "fdt.h"
 
 #define REG32(addr) (*(volatile u32 *)(addr))
 
@@ -41,29 +42,63 @@ int hal_console_getc(void)
     return (int)(REG32(UART_DR) & 0xff);
 }
 
-/* The optional second port carries raw bytes, independent of the console. */
+/* ---- Device tree ---- */
+
+/* The tree the loader passed, or where QEMU leaves it: at the start of
+ * RAM, for -bios and for a bare -kernel. */
+bool hal_find_device_tree(u64 given)
+{
+    bool in_ram = given >= RAM_BASE && given < RAM_BASE + RAM_SIZE;
+    return (in_ram && fdt_init(given)) || fdt_init(RAM_BASE);
+}
+
+/* ---- The host channel: a second PL011 ----
+ * Found in the device tree: a PL011 that isn't the console (Paul's
+ * choice A, 12 Dec 2026). Not a fixed address: reading one that isn't
+ * there stops the machine (older QEMU, other boards). */
+
+static u64 exchange_base;
+
+static bool not_the_console(u64 base, u64 size, void *data)
+{
+    (void)size;
+    if (base == *(u64 *)data)
+        return false;
+    exchange_base = base;
+    return true;
+}
+
 bool hal_exchange_init(void)
 {
-    if ((REG32(UART1_BASE + 0xfe0) & 0xff) != 0x11 ||
-        (REG32(UART1_BASE + 0xfe4) & 0xff) != 0x10)
+    static bool looked;
+    if (!looked) {
+        looked = true;
+        u64 console = fdt_console_base();
+        if (!console)
+            console = UART0_BASE;
+        fdt_each_compatible("arm,pl011", not_the_console, &console);
+    }
+    if (!exchange_base ||
+        (REG32(exchange_base + 0xfe0) & 0xff) != 0x11 ||
+        (REG32(exchange_base + 0xfe4) & 0xff) != 0x10)
         return false;
-    REG32(UART1_BASE + 0x2c) = (3 << 5) | (1 << 4); /* 8 bits, FIFO */
-    REG32(UART1_BASE + 0x30) = (1 << 9) | (1 << 8) | 1;
+    REG32(exchange_base + 0x2c) = (3 << 5) | (1 << 4); /* 8 bits, FIFO */
+    REG32(exchange_base + 0x30) = (1 << 9) | (1 << 8) | 1;
     return true;
 }
 
 int hal_exchange_getc(void)
 {
-    if (REG32(UART1_BASE + 0x18) & FR_RXFE)
+    if (REG32(exchange_base + 0x18) & FR_RXFE)
         return -1;
-    return (int)(REG32(UART1_BASE) & 0xff);
+    return (int)(REG32(exchange_base) & 0xff);
 }
 
 bool hal_exchange_putc(u8 byte)
 {
-    if (REG32(UART1_BASE + 0x18) & FR_TXFF)
+    if (REG32(exchange_base + 0x18) & FR_TXFF)
         return false;
-    REG32(UART1_BASE) = byte;
+    REG32(exchange_base) = byte;
     return true;
 }
 

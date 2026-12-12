@@ -20,27 +20,41 @@
  *                              when Evelyn's far off, turning to her when
  *                              she's near; idling, and talking when she's
  *                              spoken to through NOUN (a thing's noun)
+ *   run = [FLAG] KEY x,y x,y ...   while FLAG holds, the person KEY runs
+ *                              round and round these points; when it
+ *                              stops, they walk back to their own place
+ *   shout = KEY TEXT | TEXT ...   what they shout, a line every 2 s, as
+ *                              they run (after their person line)
  *   door = NAME X Y W H        a door that opens: pictures NAME-0 (shut)
  *                              to NAME-3 (open), swapped as it swings.
  *                              OPEN DOOR sets the flag `door`
  *   look = TEXT                the room, when she looks round
  *   thing = NOUNS | X Y | TEXT nouns (commas between), where it is, how it looks
  *   say = VERB NOUN | TEXT     what happens when she does that to it
- * A FLAG word in front of walk, exit, front and person lines (toll, door) means:
- * only once that flag is set. Room units are 384 by 192. */
+ * A FLAG word in front of walk, block, exit, front, person and run lines
+ * (toll, door) means: only once that flag is set; !FLAG: only until it is. Room units are 384 by 192. */
 #ifndef FOXCROFT_WORLD_H
 #define FOXCROFT_WORLD_H
 
 #include "gs.h"
 #include "ink.h"
 
-enum { ROOMS = 6, MAX_POLY = 24, MAX_WALKS = 6, MAX_BLOCKS = 8, MAX_EXITS = 6, MAX_FRONTS = 8, MAX_PEOPLE = 4, DOOR_STEPS = 4,
+enum { ROOMS = 6, MAX_POLY = 24, MAX_WALKS = 6, MAX_BLOCKS = 8, MAX_EXITS = 6, MAX_FRONTS = 8, MAX_PEOPLE = 4, MAX_RUNS = 2, DOOR_STEPS = 4,
        MAX_THINGS = 28, MAX_SAYS = 48 };
 
 struct poly { int n; float x[MAX_POLY], y[MAX_POLY]; char flag[12]; };
 struct exit_ { float x, y, w, h, tx, ty; int room; char flag[12]; };
 struct front { char name[32]; float x, y, w, h, base; char flag[12]; ink_picture *pic; };
-struct person { char key[16], view[16], noun[24], flag[12]; float x, y; };
+struct person {
+    char key[16], view[16], noun[24], flag[12];
+    float x, y;                           /* their own place */
+    char *shouts;                         /* shout =, | between; or NULL */
+    /* as the game goes: */
+    float at_x, at_y, walked;             /* where they are, how far they've walked */
+    int route_at, view_now;
+    bool placed, moving;
+};
+struct run { char key[16], flag[12]; struct poly path; };
 struct door { char name[32]; float x, y, w, h; ink_picture *pic[DOOR_STEPS]; };
 struct thing { char *nouns; float x, y; char *text; };
 struct say { char verb[16]; char noun[32]; char *text; };
@@ -57,6 +71,8 @@ struct room {
     int front_count;
     struct person people[MAX_PEOPLE];
     int person_count;
+    struct run runs[MAX_RUNS];
+    int run_count;
     bool has_door;
     struct door door;
     char *look;
@@ -118,13 +134,16 @@ static bool has_word(const char *s, const char *w)
             return true;
     return false;
 }
-/* A flag word at the front of a walk or exit line: letters only. */
+/* A flag word at the front of a line: letters only, or ! and letters
+ * (only until the flag is set). */
 static const char *flag_word(const char *s, char *flag, int size)
 {
     s = skip_space(s);
-    int n = 0;
+    int n = s[0] == '!' ? 1 : 0;
     while (s[n] >= 'a' && s[n] <= 'z')
         n++;
+    if (n == 1 && s[0] == '!')
+        n = 0;
     flag[0] = 0;
     if (n && n < size && (s[n] == ' ')) {
         memcpy(flag, s, (usize)n);
@@ -222,7 +241,16 @@ static bool load_room(int n)
                 struct poly *p = &r->walk[r->walks++];
                 read_points(flag_word(v, p->flag, sizeof p->flag), p);
             } else if (!strcmp(key, "block") && r->blocks < MAX_BLOCKS) {
-                read_points(v, &r->block[r->blocks++]);
+                struct poly *p = &r->block[r->blocks++];
+                read_points(flag_word(v, p->flag, sizeof p->flag), p);
+            } else if (!strcmp(key, "run") && r->run_count < MAX_RUNS) {
+                struct run *u = &r->runs[r->run_count++];
+                v = skip_space(flag_word(v, u->flag, sizeof u->flag));
+                int i = 0;
+                while (*v && !space(*v) && i < 15)
+                    u->key[i++] = *v++;
+                u->key[i] = 0;
+                read_points(v, &u->path);
             } else if (!strcmp(key, "exit") && r->exit_count < MAX_EXITS) {
                 struct exit_ *e = &r->exits[r->exit_count++];
                 v = flag_word(v, e->flag, sizeof e->flag);
@@ -255,6 +283,15 @@ static bool load_room(int n)
                     o->view[i++] = *v++;
                 o->view[i] = 0;
                 strlcpy(o->noun, skip_space(v), sizeof o->noun);
+            } else if (!strcmp(key, "shout")) {
+                char who[16];
+                int i = 0;
+                while (*v && !space(*v) && i < 15)
+                    who[i++] = *v++;
+                who[i] = 0;
+                for (int k = 0; k < r->person_count; k++)
+                    if (!strcmp(r->people[k].key, who) && !r->people[k].shouts)
+                        r->people[k].shouts = copy_text(skip_space(v));
             } else if (!strcmp(key, "door")) {
                 struct door *o = &r->door;
                 int i = 0;
@@ -346,7 +383,7 @@ static bool walkable(const struct room *r, float x, float y)
         if (!r->walk[i].flag[0] || flag_set(r->walk[i].flag))
             ok = inside(&r->walk[i], x, y);
     for (int i = 0; i < r->blocks && ok; i++)
-        if (inside(&r->block[i], x, y))
+        if ((!r->block[i].flag[0] || flag_set(r->block[i].flag)) && inside(&r->block[i], x, y))
             ok = false;
     return ok;
 }

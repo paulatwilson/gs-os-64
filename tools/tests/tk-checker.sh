@@ -10,15 +10,14 @@
 #                                        slip on types (tk-mixup.py)
 #
 # 1. Builds tk with tkbuild, as make does, to show it builds.
-# 2. Runs tk's checker on the Mac: tkjs -values turns its Tinker files into
-#    JavaScript, which the Mac's own jsc runs (tools/tests/tk-reader.js).
+# 2. Runs tk's checker on the Mac: tkjs -values -exact turns its Tinker
+#    files into JavaScript, which the Mac's own jsc runs
+#    (tools/tests/tk-js.sh, tools/tests/tk-reader.js).
 # 3. For every file, tk -builtin ... and tkcheck must print the same, byte
 #    for byte: the same mistakes in the same words, and for the checker's
 #    tests the same types (tinker/tests/check/*.types).
 #
-# JavaScript's numbers are exact only up to 2^53, so a file holding a
-# bigger whole number may differ there: those are counted, not failed.
-# Exits 1 if any other file differs.
+# Exits 1 if any file differs.
 set -e
 cd "$(dirname "$0")/../.."
 OUT=build/tk-checker
@@ -28,21 +27,9 @@ mkdir -p "$OUT/runs"
 
 cc -O1 -Icommon/include -Itinker tinker/tests/tkcheck.c tinker/lex.c tinker/parse.c tinker/tree.c \
     tinker/check.c tinker/project.c tinker/gen.c tinker/a64.c tinker/link.c tinker/elf.c -o "$OUT/tkcheck"
-cc -O1 -Icommon/include -Itinker tools/promo/tkjs.c tinker/lex.c tinker/parse.c tinker/tree.c -o "$OUT/tkjs"
-make build/tools/tkbuild build/tinker-libs/libtinker >/dev/null
 
-# 1. Built as make builds it.
-build/tools/tkbuild -same -builtin "$PWD/tinker/lib/Tinker.tnkl" -lib "$PWD/tinker/lib" -libs build/tinker-libs \
-    -o "$OUT/tk" -project "$PWD/userland/commands/tk"
-
-# 2. As JavaScript.
-SRC=userland/commands/tk/source
-: > "$OUT/tk.js"
-for f in $(cd "$SRC" && find . -name '*.tnkl' | sed 's#^\./##; s#\.tnkl$##' | sort); do
-    "$OUT/tkjs" -lib -values "$f" "$SRC/$f.tnkl" >> "$OUT/tk.js"
-done
-"$OUT/tkjs" -values main "$SRC/main.tnkr" >> "$OUT/tk.js"
-echo 'tkReaderStart();' > "$OUT/start.js"
+# 1 and 2. Built as make builds it, and as JavaScript.
+tools/tests/tk-js.sh "$OUT"
 
 # 3. Each run is a line: a number, the file, then its -lib folders.
 BUILTIN="$PWD/tinker/lib/Tinker.tnkl"
@@ -97,8 +84,6 @@ t=
 grep -v '^Could not open file' "$OUT/runs/\$n.err" >> "$OUT/runs/\$n.tk" || true
 if cmp -s "$OUT/runs/\$n.c" "$OUT/runs/\$n.tk"; then
     echo "ok \$n"
-elif grep -qE '[0-9]{16,}|0x[0-9A-Fa-f]{14,}' "\$file" 2>/dev/null; then
-    echo "rough \$n \$file"
 else
     echo "FAIL \$n \$file"
 fi
@@ -110,7 +95,6 @@ grep '^FAIL' "$OUT/answer.txt" | sort -n -k2 | head -20 | while read -r _ n file
     diff "$OUT/runs/$n.c" "$OUT/runs/$n.tk" | head -6
 done
 ok=$(grep -c '^ok' "$OUT/answer.txt" || true)
-rough=$(grep -c '^rough' "$OUT/answer.txt" || true)
 wrong=$(grep -c '^FAIL' "$OUT/answer.txt" || true)
-echo "$ok files matched; $rough differ, holding a whole number past 2^53 (JavaScript's); $wrong differ"
+echo "$ok files matched; $wrong differ"
 [ "$wrong" -eq 0 ]

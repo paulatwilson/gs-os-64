@@ -7,6 +7,7 @@
 // A function given `want` is told where the value is going, which gives
 // [] and { } their types; 0 says nowhere in particular.
 
+import { floatBits } from "Maths";
 import {
     Checker, tBad, tInt, tFloat, tBool, tString, tNone, fail, nameOf, newType, real, kindOf, typeWords
 } from "checker/types";
@@ -231,12 +232,14 @@ function nameValue(c: Checker, n: int): Checker, int {
 
 // ---- Values ----
 
-// A decimal as written: too big for a float is a mistake.
+// A decimal as written: too big for a float is a mistake. Its 64 bits
+// are kept in its node's value, for the code maker.
 export function decimal(c: Checker, n: int): Checker {
     let d, err = float(c.nodes[n].text);
     if (err != none) {
-        c = fail(c, n, "this decimal is too big for a float (the most is about 1.8e308)");
+        return fail(c, n, "this decimal is too big for a float (the most is about 1.8e308)");
     }
+    c.nodes[n].value = floatBits(d);
     return c;
 }
 

@@ -88,10 +88,10 @@ if __name__ == "__main__":
     from tiny_voca import model as tv_model
     exact_pulse_train = tv_model.pulse_train
 
-    def pulse_train(f0, *args, phase=None, **kwargs):
+    def pulse_train(f0, sample_rate, hop, limit=0.47, phase=None):
         if f0.device.type != "mps":
-            return exact_pulse_train(f0, *args, phase=phase, **kwargs)
-        wave = exact_pulse_train(f0.cpu(), *args, phase=None if phase is None else phase.cpu(), **kwargs)
+            return exact_pulse_train(f0, sample_rate, hop, limit, phase)
+        wave = exact_pulse_train(f0.cpu(), sample_rate, hop, limit, None if phase is None else phase.cpu())
         return wave.to(f0.device)
 
     tv_model.pulse_train = pulse_train

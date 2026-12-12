@@ -24,9 +24,15 @@ from ghosts import GHOSTS
 
 MARK = '# pieces (written by tools/foxcroft/install.py)\n'
 OLD_MARK = '# fronts (written by tools/foxcroft/rooms.py)\n'
-WHEN = {'doorlight': 'door'}             # a piece shown only once that flag is set
+WHEN = {'doorlight': 'door', 'logs': 'laid',       # a piece shown only once that flag is set,
+        'briars': '!toll', 'parted': 'toll', 'logpile': '!logs'}   # or (!) until it is
 SHEETS_ONLY = {'hands'}                  # the game draws the clock's hands itself
-PEOPLE = {'pettigrew': ('idle', 'talk')}  # who stands in a room (its person = line), and doing what
+# A small figure's frames, cut down to (width, height) cm round it, feet still
+# 12 cm up from the bottom and in the middle (the game reads the size): the
+# Hob is knee-high, and a whole person-sized frame is mostly air on the GPU.
+CROP = {'hob': (72, 112)}
+PEOPLE = {'pettigrew': ('idle', 'talk'),           # who stands in a room (its person = line), and doing what
+          'hob': ('walk', 'idle', 'talk')}
 
 
 def room_lines(R, out):
@@ -78,9 +84,22 @@ if __name__ == '__main__':
         print(key, len(views) * (p.frames + 1), 'frames')
     for key, acts in PEOPLE.items():
         p = by[key]
+        def save(s, name):
+            s.save(name)
+            if key in CROP:
+                w, h = CROP[key]
+                t = open(name).read()
+                head = t[:t.index('>') + 1]
+                new = re.sub(r'width="[^"]*" height="[^"]*" viewBox="[^"]*"',
+                             f'width="{w}" height="{h}" viewBox="{-w / 2:g} {-(h - 12):g} {w} {h}"', head, count=1)
+                assert new != head, name
+                open(name, 'w').write(new + t[len(head):])
         for view, deg in VIEWS:
-            p.frame(deg, None).save(f'{out}/{key}-{view}-0.svg')
+            save(p.frame(deg, None), f'{out}/{key}-{view}-0.svg')
             for act in acts:
                 for i in range(8):
-                    p.frame(deg, i / 8, act).save(f'{out}/{key}-{act}-{view}-{i + 1}.svg')
+                    if act == 'walk':
+                        save(p.frame(deg, i / 8), f'{out}/{key}-{view}-{i + 1}.svg')
+                    else:
+                        save(p.frame(deg, i / 8, act), f'{out}/{key}-{act}-{view}-{i + 1}.svg')
         print(key, len(VIEWS) * (1 + 8 * len(acts)), 'frames')

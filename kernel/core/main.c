@@ -4,6 +4,7 @@
 
 #include "kernel.h"
 #include "hal.h"
+#include "fdt.h"
 #include "arch.h"
 #include "pmm.h"
 #include "timer.h"
@@ -62,8 +63,11 @@ static void session_task(void)
     }
 }
 
-void kmain(void)
+/* `device_tree`: where the loader or firmware put the machine's
+ * description (0 if it didn't say). */
+void kmain(u64 device_tree)
 {
+    bool tree = hal_find_device_tree(device_tree);
     hal_console_init();
     banner();
 
@@ -83,6 +87,10 @@ void kmain(void)
     pmm_init();
     kprintf("  " C_GREEN "ok" C_RESET "  Memory manager: %lu MB free of %lu MB\n",
             (u64)pmm_free_pages() / 256, (u64)pmm_total_pages() / 256);
+    if (tree)
+        ok("Device tree");
+    else
+        kprintf("  " C_GREY "--" C_RESET "  Device tree: none\n");
 
     if (random_seed())
         ok("Hardware entropy");

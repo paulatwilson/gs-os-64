@@ -50,18 +50,19 @@ static const char *const verbs[][10] = {
     {"quit", "exit", "bye"},
     {"restart"},
     {"tell", "confess", "say", "admit"},
+    {"light", "strike", "kindle", "ignite", "burn", "start"},
 };
 enum { V_LOOK, V_LIFT, V_TAKE, V_OPEN, V_CLOSE, V_READ, V_LISTEN, V_SMELL, V_TOUCH, V_TALK, V_GIVE, V_BUY,
        V_EAT, V_DRINK, V_CLIMB, V_PUSH, V_KNOCK, V_SIT, V_SWIM, V_ENTER, V_CATCH, V_WIND, V_CUT, V_TURN,
        V_RIDE, V_POST, V_USE, V_KISS, V_WAIT, V_SLEEP, V_INVENTORY, V_SCORE, V_HELP, V_SOUND, V_SAVE,
-       V_QUIT, V_RESTART, V_TELL, VERBS };
+       V_QUIT, V_RESTART, V_TELL, V_LIGHT, VERBS };
 
 static const char *const small_words[] = {"the", "a", "an", "at", "to", "with", "on", "in", "into", "my",
                                           "some", "of", "for", "from", "up", "please", "then", "and",
                                           "that", "this", "it", "around", "round", "about", "over", "inside", NULL};
 
 /* Things Evelyn carries: what they're called and how they look. */
-enum { ITEM_KIT, ITEM_PENCIL, ITEM_SIXPENCE, ITEM_BISCUIT, ITEM_WATCH, ITEMS };
+enum { ITEM_KIT, ITEM_PENCIL, ITEM_SIXPENCE, ITEM_BISCUIT, ITEM_WATCH, ITEM_LOGS, ITEM_MATCHES, ITEMS };
 static const struct { const char *nouns, *name, *look; } items[ITEMS] = {
     {"mending kit,kit,sewing kit,scissors,needle,thread", "a mending kit",
      "Your mending kit: needles, three colours of thread, a thimble that belonged to your grandmother, and a tiny pair "
@@ -76,6 +77,10 @@ static const struct { const char *nouns, *name, *look; } items[ITEMS] = {
     {"watch,pocket watch,pocketwatch,silver watch", "a pocket watch",
      "A silver pocket watch, its glass cracked. The inside of the lid is engraved: H.W., 1888, FOR THE QUIET. Its "
      "hands are going round backwards, very slowly, as if they're trying to remember something."},
+    {"logs,log,firewood,beech logs,kindling", "an armful of beech logs",
+     "Beech logs, dry and silver-barked, sawn by somebody tidy and left for anyone who needed them. You need them."},
+    {"matches,matchbox,match,box of matches", "a box of matches",
+     "A box of matches, squashed flat from a week down the side of an armchair. Eleven left. You count them twice."},
 };
 
 struct command {

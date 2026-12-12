@@ -47,8 +47,17 @@ if ! grep -q '"complete": true' $ANNOTATIONS/annotations.json 2>/dev/null; then
 fi
 
 if [ ! -f $RUN/inference.pt ]; then
+    # A run that stopped after saving carries on from last.pt. One that
+    # stopped before saving anything is moved aside, as tiny-voca won't
+    # start in a folder that isn't empty.
+    if [ -f $RUN/last.pt ]; then
+        START="--resume $RUN/last.pt"
+    else
+        [ -d $RUN ] && mv $RUN $RUN-stopped-$(date +%H%M%S)
+        START="--init-from runs/start.pt --new-data"
+    fi
     $PY brit_run.py train --train $ANNOTATIONS/train.jsonl --validation $ANNOTATIONS/validation.jsonl \
-        --output $RUN --config brit-config.json --device $DEVICE --init-from runs/start.pt --new-data \
+        --output $RUN --config brit-config.json --device $DEVICE $START \
         --steps 100000 --gan-start 100000 --teacher-final 0 --max-seconds 3600
 fi
 

@@ -56,6 +56,15 @@ bool lk_made_symbol(struct linker *lk, int obj, const char *name, int section, u
 bool lk_made_fixup(struct linker *lk, int obj, int section, u64 offset, u32 type,
                    const char *symbol, i64 addend);
 
+/* For tests (tkbuild -made, tk's code maker): made object obj as it was
+ * handed in, a line at a time, numbers in hex: each section ("section 0
+ * code .text.tinker align 4 size 8"), then its bytes (code an instruction
+ * a line, "4 d65f03c0"; others 16 bytes a line, "10 ff ff 0 0"); each
+ * symbol defined ("symbol main section 0 at 0 global"); each fix-up, by
+ * section, in the order handed in ("fixup section 0 at 4 type 113
+ * tinker.data 18"). */
+void lk_made_lines(const struct linker *lk, int obj, void (*fn)(void *ctx, const char *line), void *ctx);
+
 /* For tests: keep every section, as ld.lld does without --gc-sections,
  * instead of only those reachable from the start. */
 void lk_keep_all(struct linker *lk);

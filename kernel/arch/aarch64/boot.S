@@ -1,10 +1,13 @@
 // GS/OS 64: the very first code that runs.
 // Parks extra CPU cores, drops from EL2 to EL1 if needed (real Pi
 // firmware starts us in EL2), sets up a stack, clears memory, calls kmain.
+// x0 on entry: where the loader or firmware put the device tree; kept in
+// x19 and handed to kmain.
 
 .section .text.boot
 .global _start
 _start:
+    mov     x19, x0                 // the device tree, for kmain
     // Only core 0 boots. Other cores wait forever (for now).
     mrs     x1, mpidr_el1
     and     x1, x1, #0xff
@@ -42,7 +45,8 @@ _start:
     str     xzr, [x0], #8
     b       4b
 
-5:  bl      kmain
+5:  mov     x0, x19
+    bl      kmain
 6:  wfe
     b       6b
 

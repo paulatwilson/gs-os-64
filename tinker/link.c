@@ -598,6 +598,65 @@ bool lk_made_fixup(struct linker *lk, int obj, int section, u64 offset, u32 type
     return i >= 0 && add_reloc(lk, &o->secs[section], (struct reloc){ offset, type, (u32)i, addend });
 }
 
+/* A line of lk_made_lines: 16 bytes of hex, or a few numbers past a name. */
+#define MADE_LINE 160
+
+void lk_made_lines(const struct linker *lk, int obj, void (*fn)(void *ctx, const char *line), void *ctx)
+{
+    static const char *const kinds[] = { "code", "rodata", "data", "zero" };
+    char line[MADE_LINE];
+    if (obj < 0 || (usize)obj >= lk->nobjs)
+        return;
+    const struct object *o = &lk->objs[obj];
+    for (usize i = 0; i < o->nsecs; i++) {
+        const struct section *s = &o->secs[i];
+        snprintf(line, sizeof(line), "section %lx %s %s align %lx size %lx", (unsigned long)i, kinds[s->kind],
+                 s->name, (unsigned long)s->align, (unsigned long)s->size);
+        fn(ctx, line);
+        /* Code an instruction a line; other bytes 16 a line. */
+        u64 step = s->kind == LK_CODE ? 4 : 16;
+        for (u64 at = 0; s->bytes && at < s->size; at += step) {
+            usize n = (usize)snprintf(line, sizeof(line), "%lx", (unsigned long)at);
+            if (s->kind == LK_CODE && s->size - at >= 4) {
+                snprintf(line + n, sizeof(line) - n, " %lx", (unsigned long)rd32(s->bytes + at));
+                fn(ctx, line);
+                continue;
+            }
+            for (u64 b = at; b < at + step && b < s->size && n + 4 < sizeof(line); b++)
+                n += (usize)snprintf(line + n, sizeof(line) - n, " %lx", (unsigned long)s->bytes[b]);
+            fn(ctx, line);
+        }
+    }
+    for (usize i = 0; i < o->nsyms; i++) {
+        const struct sym *y = &o->syms[i];
+        if (y->section < 0)
+            continue;
+        usize room = strlen(y->name) + MADE_LINE;
+        char *text = malloc(room);
+        if (!text)
+            return;
+        snprintf(text, room, "symbol %s section %lx at %lx %s", y->name, (unsigned long)y->section,
+                 (unsigned long)y->value, y->bind == LOCAL ? "local" : "global");
+        fn(ctx, text);
+        free(text);
+    }
+    for (usize i = 0; i < o->nsecs; i++) {
+        const struct section *s = &o->secs[i];
+        for (usize j = 0; j < s->nrelocs; j++) {
+            const struct reloc *r = &s->relocs[j];
+            usize room = strlen(o->syms[r->sym].name) + MADE_LINE;
+            char *text = malloc(room);
+            if (!text)
+                return;
+            snprintf(text, room, "fixup section %lx at %lx type %lx %s %lx", (unsigned long)i,
+                     (unsigned long)r->offset, (unsigned long)r->type, o->syms[r->sym].name,
+                     (unsigned long)r->addend);
+            fn(ctx, text);
+            free(text);
+        }
+    }
+}
+
 /* ---- Finding where names are defined ---- */
 
 static bool add_globals(struct linker *lk, int index)

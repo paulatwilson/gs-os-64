@@ -14,7 +14,14 @@
  *
  * -libs is where crt0, libtinker and libgs are (build/tinker-libs, made
  * by make); -lib as for tkcheck. Prints mistakes as GS/OS's tinker does.
- * The program can then go on a test disk with mkvol app. */
+ * The program can then go on a test disk with mkvol app.
+ *
+ *   tkbuild [-debug] -made -builtin FILE [-lib FOLDER]... (-project FOLDER | FILE)
+ *
+ * With -made it links nothing and writes no file: it prints the code
+ * Tinker made, as it's handed to the linker (lk_made_lines), for tk's
+ * code maker to be compared with, byte for byte (docs/tinker-spec.md,
+ * "Tinker in Tinker"). A project's version stays as it is. */
 
 #define _DEFAULT_SOURCE
 #include "gen.h"
@@ -111,6 +118,12 @@ static bool write_all(const char *path, const char *text, usize len)
     return ok;
 }
 
+static void print_line(void *ctx, const char *line)
+{
+    (void)ctx;
+    printf("%s\n", line);
+}
+
 static bool add_lib(struct linker *lk, const char *folder, const char *name, bool archive, char **keep)
 {
     char path[4096];
@@ -133,6 +146,7 @@ int main(int argc, char **argv)
     struct finder fd = { 0 };
     const char *builtin = NULL, *file = NULL, *libs = NULL, *out = NULL, *project = NULL, *info_out = NULL;
     enum tk_bump bump = TK_BUMP_BUILD;
+    bool made = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-builtin") == 0 && i + 1 < argc)
             builtin = argv[++i];
@@ -144,6 +158,8 @@ int main(int argc, char **argv)
             project = argv[++i];
         else if (strcmp(argv[i], "-info") == 0 && i + 1 < argc)
             info_out = argv[++i];
+        else if (strcmp(argv[i], "-made") == 0)
+            made = true;
         else if (strcmp(argv[i], "-same") == 0)
             bump = TK_BUMP_NONE;
         else if (strcmp(argv[i], "-minor") == 0)
@@ -182,9 +198,10 @@ int main(int argc, char **argv)
     }
     if (tk_gen_debug)
         bump = TK_BUMP_NONE;
-    if (!builtin || !file || !libs || !out) {
+    if (!builtin || !file || (!made && (!libs || !out))) {
         fprintf(stderr, "usage: tkbuild [-debug] [-same | -minor | -major] -builtin FILE -libs FOLDER [-lib FOLDER]...\n"
-                        "               [-info PACKAGE.INFO] -o PROGRAM (-project FOLDER | FILE)\n");
+                        "               [-info PACKAGE.INFO] -o PROGRAM (-project FOLDER | FILE)\n"
+                        "       tkbuild [-debug] -made -builtin FILE [-lib FOLDER]... (-project FOLDER | FILE)\n");
         return 2;
     }
     struct tk_source bsrc, psrc;
@@ -216,7 +233,7 @@ int main(int argc, char **argv)
         printf("%s, line %u, column %u: %s\n", c->errors[i].file, c->errors[i].line, c->errors[i].col, c->errors[i].text);
     if (c->error_count)
         goto done;
-    for (usize i = 0; i < TK_LIBRARY_COUNT; i++)
+    for (usize i = 0; !made && i < TK_LIBRARY_COUNT; i++)
         if (!add_lib(lk, libs, tk_libraries[i].name, tk_libraries[i].archive, &files[i]))
             goto done;
     g = tk_gen(c, lk);
@@ -228,6 +245,11 @@ int main(int argc, char **argv)
         printf("%s, line %u, column %u: %s\n", g->errors[i].file, g->errors[i].line, g->errors[i].col, g->errors[i].text);
     if (g->error_count)
         goto done;
+    if (made) {                             /* the only object the linker was handed */
+        lk_made_lines(lk, 0, print_line, NULL);
+        status = 0;
+        goto done;
+    }
     usize len;
     u8 *program = lk_link(lk, "_start", &len);
     if (!program) {

@@ -18,16 +18,16 @@ LOOK (on its own: the room), LOOK AT X, LOOK UNDER X, TAKE, LIFT, OPEN, CLOSE, R
 
 Tester's words, not in HELP: `GOTO 1` to `GOTO 6` jumps to a room; `GPU` says which painter is drawing (Foundry or Ink).
 
-## The demo: six rooms, 30 points
+## The demo: six rooms, 45 points
 
 | Room | What's there |
 |---|---|
-| 1 Evelyn's Cottage | The thatched cottage, roses, the picket fence with no gate, the gate itself leaning on the cobbler's door, chimney smoke |
+| 1 Evelyn's Cottage | The thatched cottage, roses, the picket fence with no gate, the gate itself leaning on the cobbler's door, chimney smoke once the fire's lit |
 | 2 High Street | The post office (stamps and pickled onions), the Half-Crowned Hare and its swinging sign, the NOWHERE signpost |
 | 3 The Green | The Old Oak (it gossips), St Aldhelm's with its clock running backwards, the bell tolling thirteen |
 | 4 The Millpond | Fish jumping (kloop) with spreading rings, dragonflies, the mill wheel, the willow, the Bog-Barrow sign |
-| 5 The Briar-Toll | The beechwood, the fog-hound drifting through the trees, the toll-stone, the wall of briars |
-| 6 Bramble Cottage | Inside (12 Dec 2026): the hearth, the dresser, her work table. OPEN DOOR at the cottage, then walk in. No puzzles yet; its words are a first go |
+| 5 The Briar-Toll | The beechwood, the fog-hound drifting through the trees, the toll-stone, the wall of briars, a pile of beech logs |
+| 6 Bramble Cottage | Inside (12 Dec 2026): cold, the grate full of ash. The armchair and its cushions, the hearth, the fire (animated), the Chimney-Hob. OPEN DOOR at the cottage, then walk in |
 
 Map: 1, 2 and 3 run west to east. 4 is south of 2; 5 is south of 3 and east of 4. 6 is through the cottage door in 1.
 
@@ -40,10 +40,16 @@ The thread (puzzles.h):
 | Listen to the Old Oak: gossip, and the hint | 3 |
 | Take the watch glinting in the reeds | 4 |
 | Wind the watch | 3 |
-| Read the toll-stone | 2 |
-| Give the biscuit to the briars | 10 |
+| Read the toll-stone: ONE TRUE THING | 2 |
+| Take logs from the pile in the beechwood | 3 |
+| Sit in the armchair, then search the cushions: the matches | 3 |
+| Light the fire (with the logs and matches; PUT LOGS IN GRATE first, or it's done for her) | 4 |
+| Give the ginger biscuit to the furious Chimney-Hob: he tells a true thing | 5 |
+| Tell the briars the Hob's true thing | 10 |
 
 Then the briars part, and walking east ends the demo.
+
+The Hob's part is Paul's (12 Dec 2026): home is cold, logs from the wood, the matches down the armchair, the fire, the Hob shooting out and running round dropping soot, the biscuit to calm him, and his information. The biscuit no longer pays the briars: the Hob's true thing does (Paul's choice), so the stone now says ONE TRUE THING only, the oak's gossip points to the Hob, and the briars turn the biscuit down. The Hob's words are a first go, for Paul to rewrite.
 
 ## How it's made
 
@@ -108,7 +114,10 @@ In the game since 12 Dec 2026 (not yet seen running: compiled, and every picture
 - **Weight**: rooms are 220 to 885 KB and 130 to 500 gradients each, so Ink's limit went from 128 gradients a picture to 1024 (`svg.c`). Ink reads a room in about 5 ms and draws it in 40 to 80 ms at 1536 by 768 (the old ones: 33 to 49 ms), once a room. A figure frame (about 80 KB) reads in half a millisecond and draws in 2. No slimming needed. Room 2 is 885 KB: Ink's limit is 1 MB a picture.
 - Not used any more, still in `disk/foxcroft/pictures`: `evelyn-side-0` to `-6` (the old side view).
 - **People in rooms** (`person =`): Mrs Pettigrew behind her hatch on the High Street (Paul's choice, 12 Dec 2026): she stands inside, and the door (`room2-postdoor`, baseline 130, the hatch a hole in it) is drawn over her, so only her head and shoulders show. The ground in front of the door is blocked, so Evelyn stays in front of it. She idles (170 ms a frame), faces her own way until Evelyn comes within about 70 units, then turns to her, and talks (110 ms a frame) while the narrator's box is up after TALK TO, KNOCK ON or OPEN her noun (the hatch), or BUY or GIVE, for about as long as the words take to say. People, front pieces and Evelyn are drawn furthest first. install.py writes their standing, idle and talk frames, 8 views each (PEOPLE).
-- Not in the game yet: Evelyn's idle, talk and take cycles; the Hob, Mr Tredwell, the Wisse and the ghosts; the name-wisps.
+- **The Chimney-Hob** (`person = fire hob ...`, `run = !calm hob ...`, `shout = hob ...`): once the fire's lit he appears in front of it and runs round the room's `run` points, shouting a `shout` line every 2.2 s over his head, and dropping soot (marks on the floor that stay, each with a puff). Given the biscuit, the run stops and he walks back to his own place by the hearth and idles. His frames are cut down to 72 by 112 cm round him (install.py, CROP): a figure's size is read from its first frame.
+- **The fire**: drawn by the game over the logs piece (`front = laid room6-logs ... 0`): a glow, nine flickering flames in three colours, sparks. Until it's lit, room 6 has a cold blue cast; after, a flickering warm one. Room 1's chimney smokes only once it's lit.
+- Front pieces with baseline 0 are drawn first, under the room's own life. Flags can be `!FLAG` (until it's set), on block lines too: the briars are `!toll`, so they're no longer a special case in the code.
+- Not in the game yet: Evelyn's idle, talk and take cycles (and sitting); Mr Tredwell, the Wisse and the ghosts; the name-wisps.
 
 ### The old art (tools/foxcroft/)
 

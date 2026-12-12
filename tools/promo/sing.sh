@@ -22,7 +22,8 @@ mkdir -p "$TOOLS" "$OUT"
 
 # VoxBox's word list, the translator and the song player, as preview.sh makes them.
 make build/voxbox/Words >/dev/null
-cc -O1 -Icommon/include -Itinker tools/promo/tkjs.c tinker/lex.c tinker/parse.c tinker/tree.c -o "$TOOLS/tkjs"
+cc -O1 -Icommon/include -Itinker tools/promo/tkjs.c tinker/lex.c tinker/parse.c tinker/tree.c tinker/check.c \
+    tinker/project.c -o "$TOOLS/tkjs"
 cc -O2 -iquote userland/include -iquote common/include -include stdio.h -include stdlib.h -include string.h \
    -include math.h -DVOX_WORDS -Wno-incompatible-library-redeclaration tools/promo/song.c -lm -o "$TOOLS/song"
 

@@ -17,7 +17,11 @@ void hal_console_init(void);
 void hal_console_putc(char c);
 int  hal_console_getc(void);          /* -1 if no key waiting */
 
-/* Optional host byte transport */
+/* The device tree (fdt.h): the one the loader or firmware gave, or the
+ * board's own place for it. False if there's none. */
+bool hal_find_device_tree(u64 given);
+
+/* Optional host byte transport, found in the device tree */
 bool hal_exchange_init(void);
 int hal_exchange_getc(void);
 bool hal_exchange_putc(u8 byte);
