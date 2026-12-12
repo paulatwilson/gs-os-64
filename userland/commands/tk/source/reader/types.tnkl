@@ -1,0 +1,155 @@
+// Reading types (tinker/parse.c, written again in Tinker): int, Player[],
+// "a" | "b", { name: string; }, (x: int) => bool, Map<string, int>.
+
+import { Tok } from "reader/tokens";
+import {
+    Parser, at, advance, accept, node, failExpected, expect, enter, leave, takeName, textPiece
+} from "reader/state";
+import { arrowAhead, parseInputs } from "reader/values";
+import { tokenWritten } from "reader/operators";
+
+// The > that ends Map<string, int>. In Map<string, Map<string, int>> the
+// lexer has made >> of the two: one > is taken, and the rest left as a
+// token of its own (>> leaves >, >= leaves =, and so on).
+function closeAngle(p: Parser): Parser {
+    let left: Tok = "end";
+    switch (p.t.kind) {
+        case ">>": { left = ">"; }
+        case ">>>": { left = ">>"; }
+        case ">=": { left = "="; }
+        case ">>=": { left = ">="; }
+        case ">>>=": { left = ">>="; }
+    }
+    if (left != "end") {
+        p.t.kind = left;
+        p.t.at += 1;
+        p.t.len -= 1;
+        p.t.col += 1;
+        return p;
+    }
+    let ok = false;
+    p, ok = expect(p, ">", " (a type's inputs go in < >, as in Map<string, int>)");
+    return p;
+}
+
+// A type with any [] after it: int, Player[], string[][], Map<string, int>.
+function parseTypePart(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    if (at(p, "name") || at(p, "none")) {
+        p, n = node(p, "type-name");
+        p.nodes[n].text = tokenWritten(p);
+        p = advance(p);
+        if (at(p, "<") && !p.quiet) {           // its inputs: Map<string, int>
+            let inputs: int[] = [];
+            p = advance(p);
+            while (true) {
+                let ty = 0;
+                p, ty = parseType(p);
+                inputs = [...inputs, ty];
+                if (p.quiet) {
+                    break;
+                }
+                p, ok = accept(p, ",");
+                if (!ok) {
+                    break;
+                }
+            }
+            if (!p.quiet) {
+                p = closeAngle(p);
+            }
+            p.nodes[n].items = inputs;
+        }
+    } else if (at(p, "string")) {
+        p, n = textPiece(p, 1, 1);
+    } else if (at(p, "(") && arrowAhead(p, false)) {
+        let inputs: int[] = [];                 // (n: int) => int
+        p, n = node(p, "function-type");
+        p = advance(p);
+        p, inputs = parseInputs(p, true);
+        if (!p.quiet) {
+            p, ok = expect(p, "=>", "");
+            if (ok) {
+                let ty = 0;
+                p, ty = parseType(p);
+                p.nodes[n].a = ty;
+            }
+        }
+        p.nodes[n].items = inputs;
+        return p, n;
+    } else if (at(p, "(")) {
+        p = advance(p);
+        p, n = parseType(p);
+        p, ok = expect(p, ")", "");
+    } else if (at(p, "{")) {
+        let fields: int[] = [];
+        p, n = node(p, "record-type");
+        p = advance(p);
+        while (!at(p, "}") && !at(p, "end") && !p.quiet) {
+            let f = 0;
+            p, f = node(p, "field");
+            p, ok = takeName(p, f, true);
+            if (ok) {
+                p, ok = expect(p, ":", "");
+            }
+            if (ok) {
+                let ty = 0;
+                p, ty = parseType(p);
+                p.nodes[f].a = ty;
+                p, ok = expect(p, ";", "");
+            }
+            fields = [...fields, f];
+        }
+        p, ok = expect(p, "}", "");
+        p.nodes[n].items = fields;
+    } else {
+        p = failExpected(p, "a type", "");
+        return p, 0;
+    }
+    while (!p.quiet && at(p, "[")) {
+        let list = 0;
+        p, list = node(p, "list-of");
+        p = advance(p);
+        p, ok = expect(p, "]", "");
+        p.nodes[list].a = n;
+        if (n != 0) {
+            p.nodes[list].line = p.nodes[n].line;
+            p.nodes[list].col = p.nodes[n].col;
+        }
+        n = list;
+    }
+    return p, n;
+}
+
+// A type, or a choice of them: "text" | "desktop".
+export function parseType(p: Parser): Parser, int {
+    let ok = false;
+    p, ok = enter(p);
+    if (!ok) {
+        return p, 0;
+    }
+    let n = 0;
+    p, n = parseTypePart(p);
+    if (at(p, "|") && !p.quiet) {
+        let u = 0;
+        p, u = node(p, "one-of");
+        let choices: int[] = [n];
+        if (n != 0) {
+            p.nodes[u].line = p.nodes[n].line;
+            p.nodes[u].col = p.nodes[n].col;
+        }
+        while (!p.quiet) {
+            p, ok = accept(p, "|");
+            if (!ok) {
+                break;
+            }
+            let part = 0;
+            p, part = parseTypePart(p);
+            choices = [...choices, part];
+        }
+        p.nodes[u].items = choices;
+        n = u;
+    }
+    p = leave(p);
+    return p, n;
+}

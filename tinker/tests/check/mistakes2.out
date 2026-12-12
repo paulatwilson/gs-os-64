@@ -11,8 +11,8 @@ mistakes2, line 26, column 12: this gives back one thing, and there are 2 names 
 mistakes2, line 28, column 5: a: expected int, not "one"
 mistakes2, line 29, column 18: found may be none: check first, as in if (found != none) { ... }
 mistakes2, line 31, column 18: an index is an int, not "0"
-mistakes2, line 33, column 14: only a list or a string has items, and this is int
-mistakes2, line 34, column 17: for ... of walks through a list, and this is int
+mistakes2, line 33, column 14: only a list, bytes, a map or a string has items, and this is int
+mistakes2, line 34, column 17: for ... of walks through a list or bytes, and this is int
 mistakes2, line 35, column 9: - works on numbers, and this is "minus"
 mistakes2, line 36, column 9: ! turns a bool round, and this is int
 mistakes2, line 37, column 12: '<' compares two numbers or two strings, not int and "two"

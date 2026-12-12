@@ -4,7 +4,9 @@
 //
 // Also built in, as rules of the language rather than functions here:
 // a type's name turns a value into it (int(2.5), float(2), string(42),
-// error("Not found"), string(err)), and lists and strings have .length.
+// error("Not found"), string(err), bytes("text") for its UTF-8, string(b)
+// for the text bytes hold), lists, bytes and strings have .length, and
+// maps have .size.
 
 // Text in and out. printable takes a string, int, float or bool, and
 // hands it over as its text, as string() makes it: print(0.1 + 0.2).
@@ -15,6 +17,11 @@ export function input(prompt: string): string;
 export function readFile(name: string): string, error;
 // writeFile keeps the type of a file it writes over; a new file is text.
 export function writeFile(name: string, text: string): error;
+// A file's bytes, exactly as they are, and back. writeBytes keeps the
+// type of a file it writes over; a new one is a program (BIN) if it
+// starts 0x7F, "ELF", as a program file does, and data (DAT) if not.
+export function readBytes(name: string): bytes, error;
+export function writeBytes(name: string, b: bytes): error;
 
 // The program itself
 export function args(): string[];

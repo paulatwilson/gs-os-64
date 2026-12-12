@@ -1,0 +1,46 @@
+// Bit operators: ints only, with a message saying what to use instead.
+
+let flags = 0x0F;
+let ready = true;
+let done = false;
+let half = 0.5;
+let name = "Paul";
+let maybe: int | none = 3;
+
+// Right: each line here gives no message.
+let a = flags & 3 | 4 ^ 1;
+let b = ~flags << 2 >> 1 >>> 60;
+let c = 1 << 0;
+let d = 1 << 63;
+let e = flags >> flags;
+let f: float = flags & 1;
+flags &= 7;
+flags |= 0x100;
+flags ^= 1;
+flags <<= 2;
+flags >>= 1;
+flags >>>= 1;
+if ((flags & 4) == 0) {
+    print("clear");
+}
+if (maybe != none) {
+    print(maybe & 1);
+}
+
+// Wrong.
+let w1 = ready & done;
+let w2 = ready | done;
+let w3 = ready ^ done;
+let w4 = half & 1;
+let w5 = flags | 1.5;
+let w6 = name ^ 1;
+let w7 = ~ready;
+let w8 = ~half;
+let w9 = ~name;
+let w10 = 1 << 64;
+let w11 = flags >> -1;
+let w12 = flags >>> 100;
+half |= 1;
+flags <<= 64;
+flags &= true;
+let w13 = maybe & 1;

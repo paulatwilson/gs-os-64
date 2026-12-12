@@ -14,5 +14,11 @@ int host_reply(u64 *length);
 int host_type(char **type);
 int host_list(const char *directory, char **data);
 int host_get(const char *directory, const char *name, const char *destination);
+/* The Mac clipboard, for GS/Bridge (docs/bridge-spec.md). `count` is the
+ * Mac's change count. host_clip_get gives the text only if the count
+ * isn't `since` (*text is NULL when it is); release it with
+ * gs_free_memory. host_clip_put gives the count after our change. */
+int host_clip_get(i64 since, i64 *count, char **text, u64 *length);
+int host_clip_put(const char *text, u64 length, i64 *count);
 
 #endif

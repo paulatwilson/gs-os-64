@@ -1,0 +1,427 @@
+// Checking statements (tinker/check.c, written again in Tinker): { },
+// if, loops, switch, return, arrows and whole functions. A { } knows
+// which names its ifs have checked for none.
+
+import { blankNode } from "reader/nodes";
+import { Checker, SymKind, tBad, tInt, fail, nameOf, real, kindOf, typeWords } from "checker/types";
+import { fits, isNumber, isKind, widen, results } from "checker/fitting";
+import {
+    newSym, findIn, enter, leave, declare, outputTypes, functionType, writtenType, narrow
+} from "checker/names";
+import { one, single, expect, value } from "checker/values";
+import { declaration, assignment } from "checker/setting";
+
+// ---- Arrows ----
+
+// A function may reach its end when it gives back nothing, or only an
+// error: reaching the end then means no error (Paul's choice B, 9 Dec
+// 2026), as giving back nothing does.
+function mayEnd(c: Checker, outputs: int[]): bool {
+    return outputs.length == 0 || (outputs.length == 1 && kindOf(c, outputs[0]) == "error");
+}
+
+// (n) => { ... }: an input with no type takes it from where the arrow is
+// going (want), as does a missing output type; with nothing there, the
+// outputs are those of its first return (Paul's choices, 9 Dec 2026).
+export function arrow(c: Checker, n: int, want: int): Checker, int {
+    let w = 0;
+    if (want != 0 && kindOf(c, want) == "function") {
+        w = real(c, want);
+    }
+    let s = 0;
+    c, s = newSym(c, "func", n);
+    let vars = c.nodes[n].items;
+    let inputs: int[] = [];
+    for (let i = 0; i < vars.length; i++) {
+        let v = vars[i];
+        let input = tBad;
+        if (c.nodes[v].a != 0) {
+            c, input = writtenType(c, c.nodes[v].a);
+        } else if (w != 0 && i < c.types[w].fields.length) {
+            input = c.types[w].fields[i].type;
+        } else {
+            let name = nameOf(c, v);
+            c = fail(c, v, `give ${name} a type, as in (${name}: int) => { ... }: nothing here says what it is`);
+        }
+        inputs = [...inputs, input];
+    }
+    c.syms[s].inputs = inputs;
+    let more = c.nodes[n].more;
+    if (more.length > 0) {
+        let outputs: int[] = [];
+        c, outputs = outputTypes(c, more);
+        c.syms[s].outputs = outputs;
+        c.syms[s].hasOutputs = true;
+    } else if (w != 0 && !c.types[w].open) {
+        c.syms[s].outputs = c.types[w].items;
+        c.syms[s].hasOutputs = true;
+    } else {
+        c.syms[s].infer = true;
+    }
+    let func = c.func;
+    let owner = c.owner;
+    let was = c.scopes.length;
+    let loops = c.loops;
+    c.func = s;
+    c.nodes[n].up = owner;
+    c.owner = n;
+    c.loops = 0;                                // break can't leave the arrow
+    c = enter(c);
+    for (let i = 0; i < vars.length; i++) {
+        let skip = 0;
+        c, skip = declare(c, "var", vars[i], inputs[i]);
+    }
+    c = block(c, c.nodes[n].b);
+    if (!mayEnd(c, c.syms[s].outputs) && !ends(c, c.nodes[n].b)) {
+        let r = 0;
+        c, r = results(c, c.syms[s].outputs);
+        c = fail(c, n, `this arrow can reach its end without giving back ${typeWords(c, r)}`);
+    }
+    c = leave(c, was);
+    c.loops = loops;
+    c.owner = owner;
+    c.func = func;
+    if (c.syms[s].infer && !c.syms[s].hasOutputs) {   // no return with a value: it gives back nothing
+        c.syms[s].outputs = [];
+        c.syms[s].hasOutputs = true;
+    }
+    return functionType(c, vars, inputs, c.syms[s].outputs);
+}
+
+// ---- Statements ----
+
+// Does this always leave the { } it's in: return, break or continue on
+// every way through?
+function leaves(c: Checker, n: int): bool {
+    if (n == 0) {
+        return false;
+    }
+    switch (c.nodes[n].kind) {
+        case "return", "break", "continue": {
+            return true;
+        }
+        case "block": {
+            for (const item of c.nodes[n].items) {
+                if (leaves(c, item)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        case "if": {
+            return leaves(c, c.nodes[n].b) && c.nodes[n].c != 0 && leaves(c, c.nodes[n].c);
+        }
+    }
+    return false;
+}
+
+// Does this statement always end with return?
+function ends(c: Checker, n: int): bool {
+    if (n == 0) {
+        return false;
+    }
+    switch (c.nodes[n].kind) {
+        case "return": {
+            return true;
+        }
+        case "block": {
+            for (const item of c.nodes[n].items) {
+                if (ends(c, item)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        case "if": {
+            return ends(c, c.nodes[n].b) && c.nodes[n].c != 0 && ends(c, c.nodes[n].c);
+        }
+        case "switch": {
+            let fallback = false;
+            for (const k of c.nodes[n].items) {
+                fallback = fallback || c.nodes[k].items.length == 0;
+                if (!ends(c, c.nodes[k].b)) {
+                    return false;
+                }
+            }
+            return fallback;
+        }
+    }
+    return false;
+}
+
+// Statements in { }. After an if whose one side always leaves, the rest
+// of the { } knows what the other side does, as TypeScript does: after
+// if (p == none) { return; }, p isn't none.
+export function block(c: Checker, n: int): Checker {
+    if (n == 0) {
+        return c;
+    }
+    let was = c.scopes.length;
+    c = enter(c);
+    for (const st of c.nodes[n].items) {
+        c = statement(c, st);
+        if (st != 0 && c.nodes[st].kind == "if") {
+            let thenLeaves = leaves(c, c.nodes[st].b);
+            let elseLeaves = c.nodes[st].c != 0 && leaves(c, c.nodes[st].c);
+            if (thenLeaves && !elseLeaves) {
+                c = narrow(c, c.nodes[st].a, false, 0);
+            } else if (elseLeaves && !thenLeaves) {
+                c = narrow(c, c.nodes[st].a, true, 0);
+            }
+        }
+    }
+    c = leave(c, was);
+    return c;
+}
+
+// A block run under a condition, with the names it checked for none.
+function guarded(c: Checker, body: int, cond: int, whenTrue: bool): Checker {
+    let was = c.scopes.length;
+    c = enter(c);
+    c = narrow(c, cond, whenTrue, 0);
+    if (body != 0 && c.nodes[body].kind == "if") {
+        c = statement(c, body);
+    } else {
+        c = block(c, body);
+    }
+    c = leave(c, was);
+    return c;
+}
+
+export function condition(c: Checker, cond: int, what: string): Checker {
+    let t = 0;
+    c, t = single(c, cond, 0);
+    if (!isKind(c, t, "bool")) {
+        c = fail(c, cond, `${what} needs a bool (true or false), and this is ${typeWords(c, t)}. Compare it, as in x > 0 or x != none`);
+    }
+    return c;
+}
+
+// let and const, at the top of a file or inside { }.
+
+function returnStatement(c: Checker, n: int): Checker {
+    let items = c.nodes[n].items;
+    if (c.func < 0) {
+        c = fail(c, n, "return goes in a function. To end the program, use exit(0)");
+        return c;
+    }
+    let f = c.func;
+    let skip = 0;
+    if (c.syms[f].infer && !c.syms[f].hasOutputs) {
+        // An arrow's first return gives its outputs.
+        let v = 0;
+        if (items.length == 1) {
+            c, v = value(c, items[0], 0);
+        }
+        let many = v != 0 && c.types[v].kind == "results";
+        let count = many ? c.types[v].items.length : items.length;
+        let outputs: int[] = [];
+        for (let i = 0; i < count; i++) {
+            let t = 0;
+            if (many) {
+                t = c.types[v].items[i];
+            } else if (v != 0) {
+                c, t = one(c, items[0], v);
+            } else {
+                c, t = single(c, items[i], 0);
+            }
+            let w = 0;
+            c, w = widen(c, t, 0);
+            outputs = [...outputs, w];
+            if (kindOf(c, w) == "none") {
+                c = fail(c, n, "give this arrow its output type, as in (): Player | none => { ... }");
+            }
+        }
+        c.syms[f].outputs = outputs;
+        c.syms[f].hasOutputs = true;
+        return c;
+    }
+    let outputs = c.syms[f].outputs;
+    if (items.length == 1 && outputs.length > 1) {
+        let v = 0;
+        c, v = value(c, items[0], 0);
+        let k = c.types[v].kind;
+        if (k == "results" || k == "bad") {
+            let r = 0;
+            c, r = results(c, outputs);
+            c = expect(c, items[0], v, r, "what it gives back");
+            return c;
+        }
+    }
+    if (items.length != outputs.length) {
+        let oc = outputs.length;
+        c = fail(c, n, `${nameOf(c, c.syms[f].node)} gives back ${oc} thing${oc == 1 ? "" : "s"}, and this return has ${items.length}`);
+        for (const item of items) {
+            c, skip = value(c, item, 0);
+        }
+        return c;
+    }
+    for (let i = 0; i < items.length; i++) {
+        let v = 0;
+        c, v = single(c, items[i], outputs[i]);
+        c = expect(c, items[i], v, outputs[i], "what it gives back");
+    }
+    return c;
+}
+
+function switchStatement(c: Checker, n: int): Checker {
+    let v = 0;
+    c, v = single(c, c.nodes[n].a, 0);
+    let fallback = 0;
+    for (const k of c.nodes[n].items) {
+        if (c.nodes[k].items.length == 0) {
+            if (fallback != 0) {
+                c = fail(c, k, `this switch already has a default, on line ${c.nodes[fallback].line}`);
+            }
+            fallback = k;
+        }
+        for (const item of c.nodes[k].items) {
+            let t = 0;
+            c, t = single(c, item, v);
+            if (!fits(c, t, v) && !(isNumber(c, t) && isNumber(c, v))) {
+                c = fail(c, item, `this case is ${typeWords(c, t)}, and the switch is on ${typeWords(c, v)}`);
+            }
+        }
+        c = block(c, c.nodes[k].b);
+    }
+    return c;
+}
+
+// for (const x of list) { ... }
+function forOf(c: Checker, n: int): Checker {
+    let node = c.nodes[n];
+    let l = 0;
+    c, l = single(c, node.a, 0);
+    let r = c.types[real(c, l)];
+    let item = tBad;
+    if (r.kind == "list" && r.of != 0) {
+        item = r.of;
+    } else if (r.kind == "bytes") {
+        item = tInt;
+    } else if (r.kind == "map") {
+        c = fail(c, node.a, "for ... of walks through a list, and this is a map: walk its keys or its values, " +
+                            "as in for (const k of m.keys())");
+    } else if (r.kind != "bad" && r.kind != "list") {
+        c = fail(c, node.a, `for ... of walks through a list or bytes, and this is ${typeWords(c, l)}`);
+    }
+    let was = c.scopes.length;
+    c = enter(c);
+    // The loop's name, as a variable.
+    let v = blankNode("var", node.line, node.col);
+    v.text = node.text;
+    c.nodes = [...c.nodes, v];
+    let decl = c.nodes.length - 1;
+    c.nodes[n].decl = decl;
+    let skip = 0;
+    let sk: SymKind = "var";
+    if (node.op == "const") {
+        sk = "const";
+    }
+    c, skip = declare(c, sk, decl, item);
+    c.loops += 1;
+    c = block(c, node.d);
+    c.loops -= 1;
+    c = leave(c, was);
+    return c;
+}
+
+export function statement(c: Checker, n: int): Checker {
+    if (n == 0) {
+        return c;
+    }
+    let node = c.nodes[n];
+    let was = c.scopes.length;
+    switch (node.kind) {
+        case "let", "const": {
+            c = declaration(c, n, false);
+        }
+        case "assign": {
+            c = assignment(c, n);
+        }
+        case "do": {
+            let t = 0;
+            c, t = value(c, node.a, 0);
+            let last = t;
+            if (c.types[t].kind == "results") {
+                let items = c.types[t].items;
+                last = items[items.length - 1];
+            }
+            if (node.a != 0 && c.nodes[node.a].kind != "call" && c.nodes[node.a].kind != "try") {
+                c = fail(c, n, "this works something out and then does nothing with it");
+            } else if (kindOf(c, last) == "error") {
+                let who = c.nodes[node.a].kind == "call" ? nameOf(c, c.nodes[node.a].a) : "this";
+                c = fail(c, n, `${who} gives back an error: take it (let err = ...) or use try`);
+            }
+        }
+        case "block": {
+            c = block(c, n);
+        }
+        case "if": {
+            c = condition(c, node.a, "if");
+            c = guarded(c, node.b, node.a, true);
+            if (node.c != 0) {
+                c = guarded(c, node.c, node.a, false);
+            }
+        }
+        case "while": {
+            c = condition(c, node.a, "while");
+            c.loops += 1;
+            c = guarded(c, node.b, node.a, true);
+            c.loops -= 1;
+        }
+        case "for": {
+            c = enter(c);
+            c = statement(c, node.a);
+            if (node.b != 0) {
+                c = condition(c, node.b, "for");
+            }
+            c = statement(c, node.c);
+            c.loops += 1;
+            c = block(c, node.d);
+            c.loops -= 1;
+            c = leave(c, was);
+        }
+        case "for-of": {
+            c = forOf(c, n);
+        }
+        case "switch": {
+            c = switchStatement(c, n);
+        }
+        case "break", "continue": {
+            if (c.loops == 0) {
+                c = fail(c, n, `${node.kind} only goes inside a loop`);
+            }
+        }
+        case "return": {
+            c = returnStatement(c, n);
+        }
+    }
+    return c;
+}
+
+// A function written in the file, its { } checked with its inputs.
+export function checkFunction(c: Checker, n: int): Checker {
+    let s = findIn(c, c.modules[c.mod].top, c.nodes[n].text);
+    if (s < 0 || c.syms[s].node != n || c.nodes[n].external) {
+        return c;
+    }
+    let was = c.scopes.length;
+    c.func = s;
+    c.owner = n;
+    c = enter(c);
+    let vars = c.nodes[n].items;
+    for (let i = 0; i < vars.length; i++) {
+        let skip = 0;
+        c, skip = declare(c, "var", vars[i], c.syms[s].inputs[i]);
+    }
+    c = block(c, c.nodes[n].b);
+    if (!mayEnd(c, c.syms[s].outputs) && !ends(c, c.nodes[n].b)) {
+        let r = 0;
+        c, r = results(c, c.syms[s].outputs);
+        c = fail(c, n, `${nameOf(c, n)} can reach its end without giving back ${typeWords(c, r)}`);
+    }
+    c = leave(c, was);
+    c.func = -1;
+    c.owner = 0;
+    return c;
+}

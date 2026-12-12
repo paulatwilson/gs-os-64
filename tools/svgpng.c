@@ -143,12 +143,12 @@ int main(int argc, char **argv)
         else break;
     }
     if (argc - i != 2) {
-        fprintf(stderr, "usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g] [-k] [-r DEG] [-a X,Y] [-i]] [-T SAMPLE [-t STATE]] file.svg out.png\n");
+        printf("usage: svgpng [-w WIDTH] [-h HEIGHT] [-b RRGGBB] [-e L,T,R,B] [-s SCALE] [-v --NAME=RRGGBB] [-l] [-p PIECE [-t STATE] [-g] [-k] [-r DEG] [-a X,Y] [-i]] [-T SAMPLE [-t STATE]] file.svg out.png\n");
         return 2;
     }
     FILE *f = fopen(argv[i], "rb");
     if (!f) {
-        perror(argv[i]);
+        printf("%s: couldn't be read\n", argv[i]);   /* not perror: GS/OS's stdio.h has none */
         return 2;
     }
     static char data[2 << 20];
@@ -222,7 +222,7 @@ int main(int argc, char **argv)
     compress2(z, &zn, raw, row * h, 6);
     FILE *o = fopen(argv[i + 1], "wb");
     if (!o) {
-        perror(argv[i + 1]);
+        printf("%s: couldn't be written\n", argv[i + 1]);
         return 2;
     }
     static const unsigned char sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};

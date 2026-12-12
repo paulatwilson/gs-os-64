@@ -1,0 +1,7 @@
+# Words Britfone gets wrong or lacks, written the way Britfone writes sounds.
+# One per line: word, then its sounds. ˈ before the stressed vowel.
+from    f ɹ ə m
+they're ð ˈɛə
+you're  j ˈɔː
+we're   w ˈɪə
+shan't  ʃ ˈɑː n t

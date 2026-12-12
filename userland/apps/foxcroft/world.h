@@ -12,25 +12,36 @@
  *   block = x,y ...            ground she can't (a pot, a post, a trunk)
  *   exit = [FLAG] X Y W H ROOM TX TY   step in the box: off to ROOM at
  *                              (TX, TY); -1 keeps that coordinate
- *   front = NAME X Y W H BASE  a front piece: drawn over her when her
- *                              feet are above BASE (she's behind it)
+ *   front = [FLAG] NAME X Y W H BASE   a piece: drawn over her when her
+ *                              feet are above BASE (she's behind it);
+ *                              BASE 0: always behind her (light on a floor)
+ *   person = [FLAG] KEY X Y VIEW [NOUN]   someone standing there, feet at
+ *                              (X, Y), facing VIEW (front, front-right ...)
+ *                              when Evelyn's far off, turning to her when
+ *                              she's near; idling, and talking when she's
+ *                              spoken to through NOUN (a thing's noun)
+ *   door = NAME X Y W H        a door that opens: pictures NAME-0 (shut)
+ *                              to NAME-3 (open), swapped as it swings.
+ *                              OPEN DOOR sets the flag `door`
  *   look = TEXT                the room, when she looks round
  *   thing = NOUNS | X Y | TEXT nouns (commas between), where it is, how it looks
  *   say = VERB NOUN | TEXT     what happens when she does that to it
- * A FLAG word in front of walk and exit lines (toll, say) means: only
- * once that flag is set. Room units are 384 by 192. */
+ * A FLAG word in front of walk, exit, front and person lines (toll, door) means:
+ * only once that flag is set. Room units are 384 by 192. */
 #ifndef FOXCROFT_WORLD_H
 #define FOXCROFT_WORLD_H
 
 #include "gs.h"
 #include "ink.h"
 
-enum { ROOMS = 5, MAX_POLY = 24, MAX_WALKS = 6, MAX_BLOCKS = 8, MAX_EXITS = 6, MAX_FRONTS = 6,
+enum { ROOMS = 6, MAX_POLY = 24, MAX_WALKS = 6, MAX_BLOCKS = 8, MAX_EXITS = 6, MAX_FRONTS = 8, MAX_PEOPLE = 4, DOOR_STEPS = 4,
        MAX_THINGS = 28, MAX_SAYS = 48 };
 
 struct poly { int n; float x[MAX_POLY], y[MAX_POLY]; char flag[12]; };
 struct exit_ { float x, y, w, h, tx, ty; int room; char flag[12]; };
-struct front { char name[32]; float x, y, w, h, base; ink_picture *pic; };
+struct front { char name[32]; float x, y, w, h, base; char flag[12]; ink_picture *pic; };
+struct person { char key[16], view[16], noun[24], flag[12]; float x, y; };
+struct door { char name[32]; float x, y, w, h; ink_picture *pic[DOOR_STEPS]; };
 struct thing { char *nouns; float x, y; char *text; };
 struct say { char verb[16]; char noun[32]; char *text; };
 
@@ -44,6 +55,10 @@ struct room {
     int exit_count;
     struct front fronts[MAX_FRONTS];
     int front_count;
+    struct person people[MAX_PEOPLE];
+    int person_count;
+    bool has_door;
+    struct door door;
     char *look;
     struct thing things[MAX_THINGS];
     int thing_count;
@@ -215,11 +230,39 @@ static bool load_room(int n)
                 e->room = (int)number(&v), e->tx = number(&v), e->ty = number(&v);
             } else if (!strcmp(key, "front") && r->front_count < MAX_FRONTS) {
                 struct front *f = &r->fronts[r->front_count++];
+                v = skip_space(flag_word(v, f->flag, sizeof f->flag));
                 int i = 0;
                 while (*v && !space(*v) && i < 31)
                     f->name[i++] = *v++;
                 f->name[i] = 0;
                 f->x = number(&v), f->y = number(&v), f->w = number(&v), f->h = number(&v), f->base = number(&v);
+            } else if (!strcmp(key, "person") && r->person_count < MAX_PEOPLE) {
+                struct person *o = &r->people[r->person_count++];
+                /* A flag only if a word follows it: the key is letters too. */
+                const char *after = skip_space(flag_word(v, o->flag, sizeof o->flag));
+                if (o->flag[0] && !((*after >= 'a' && *after <= 'z') || (*after >= 'A' && *after <= 'Z')))
+                    o->flag[0] = 0;
+                else
+                    v = after;
+                v = skip_space(v);
+                int i = 0;
+                while (*v && !space(*v) && i < 15)
+                    o->key[i++] = *v++;
+                o->key[i] = 0;
+                o->x = number(&v), o->y = number(&v);
+                v = skip_space(v);
+                for (i = 0; *v && !space(*v) && i < 15;)
+                    o->view[i++] = *v++;
+                o->view[i] = 0;
+                strlcpy(o->noun, skip_space(v), sizeof o->noun);
+            } else if (!strcmp(key, "door")) {
+                struct door *o = &r->door;
+                int i = 0;
+                while (*v && !space(*v) && i < 31)
+                    o->name[i++] = *v++;
+                o->name[i] = 0;
+                o->x = number(&v), o->y = number(&v), o->w = number(&v), o->h = number(&v);
+                r->has_door = true;
             } else if (!strcmp(key, "look"))
                 r->look = copy_text(v);
             else if (!strcmp(key, "thing") && r->thing_count < MAX_THINGS) {
@@ -270,6 +313,14 @@ static bool load_room(int n)
         r->fronts[i].pic = ink_open_picture(path, why, sizeof why);
         if (!r->fronts[i].pic) {
             snprintf(bad_file, sizeof bad_file, "Pictures/%s.svg: %s", r->fronts[i].name, why);
+            return false;
+        }
+    }
+    for (int i = 0; r->has_door && i < DOOR_STEPS; i++) {
+        snprintf(path, sizeof path, "%s/Pictures/%s-%d.svg", package, r->door.name, i);
+        r->door.pic[i] = ink_open_picture(path, why, sizeof why);
+        if (!r->door.pic[i]) {
+            snprintf(bad_file, sizeof bad_file, "Pictures/%s-%d.svg: %s", r->door.name, i, why);
             return false;
         }
     }

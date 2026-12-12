@@ -67,7 +67,7 @@
 #define MAX_DEPTH     32
 #define MAX_FLOATS    (1u << 20)              /* numbers kept for all the outlines together */
 #define MAX_CLIPS     64
-#define MAX_GRADIENTS 128
+#define MAX_GRADIENTS 1024                    /* a painted room has hundreds (Little Foxcroft) */
 #define MAX_NUMBER    1e6f
 #define MAX_USE_DEPTH 8                       /* <use>s inside what other <use>s show */
 #define MAX_RULES     1024                    /* style sheet rules (one a selector) */

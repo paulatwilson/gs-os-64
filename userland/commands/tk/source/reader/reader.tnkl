@@ -1,0 +1,243 @@
+// Reading a Tinker file into a tree: the reader's face (tinker/parse.c,
+// written again in Tinker). readTinker reads a whole program or library;
+// the top of a file is read here (functions, types, imports and consts),
+// everything inside them by reader/values, operators, types, setting and
+// statements.
+//
+// Hand-written recursive descent, with Pratt parsing for values (Paul's
+// choice, 8 Dec 2026). It reads the whole file even after a mistake: at a
+// mistake it skips to the next ; or the end of the { } it's in, and says
+// nothing more until it's back on track, so one slip gives one message
+// (Paul's choice). Each message has its line and column.
+
+import { Tok } from "reader/tokens";
+import { Node, Tree, Problem, blankNode } from "reader/nodes";
+import {
+    Parser, newParser, at, atWord, advance, accept, node, report, failExpected, expect,
+    takeName, textPiece, recover
+} from "reader/state";
+import { treeText } from "reader/print";
+import { parseInputs } from "reader/values";
+import { parseType } from "reader/types";
+import { parseDeclaration } from "reader/setting";
+import { parseStatement, parseBlock } from "reader/statements";
+
+function parseFunction(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    p, n = node(p, "function");
+    let inputs: int[] = [];
+    let outputs: int[] = [];
+    p = advance(p);
+    p, ok = takeName(p, n, false);
+    if (ok) {
+        p, ok = expect(p, "(", "");
+    }
+    if (ok) {
+        p, inputs = parseInputs(p, true);
+        if (!p.quiet) {
+            p, ok = accept(p, ":");
+            if (ok) {
+                while (true) {
+                    let ty = 0;
+                    p, ty = parseType(p);
+                    outputs = [...outputs, ty];
+                    if (p.quiet) {
+                        break;
+                    }
+                    p, ok = accept(p, ",");
+                    if (!ok) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (!p.quiet && at(p, ";")) {
+            // No body: made in C, in the runtime, as Tinker's built-ins are.
+            if (!p.library) {
+                p = report(p, p.t.line, p.t.col,
+                           "a function without { } is made in C, so it can only go in a Tinkle file (TNKL)");
+            }
+            p.nodes[n].external = true;
+            p = advance(p);
+        } else if (!p.quiet) {
+            let body = 0;
+            p, body = parseBlock(p, "");
+            p.nodes[n].b = body;
+        }
+    }
+    p.nodes[n].items = inputs;
+    p.nodes[n].more = outputs;
+    return p, n;
+}
+
+function parseTypedef(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    p, n = node(p, "type");
+    p = advance(p);
+    p, ok = takeName(p, n, false);
+    if (ok && at(p, ";")) {
+        // No shape: made in C, as a function without { } is (type Window;).
+        if (!p.library) {
+            p = report(p, p.t.line, p.t.col,
+                       "a type without = is made in C, so it can only go in a Tinkle file (TNKL)");
+        }
+        p.nodes[n].external = true;
+        p = advance(p);
+    } else if (!p.quiet) {
+        p, ok = expect(p, "=", "");
+        if (ok) {
+            let ty = 0;
+            p, ty = parseType(p);
+            p.nodes[n].a = ty;
+            p, ok = expect(p, ";", "");
+        }
+    }
+    return p, n;
+}
+
+// import { hurt, Player } from "Player";
+function parseImport(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    p, n = node(p, "import");
+    let names: int[] = [];
+    p = advance(p);
+    p, ok = expect(p, "{", "");
+    if (ok) {
+        while (true) {
+            let name = 0;
+            p, name = node(p, "name");
+            p, ok = takeName(p, name, false);
+            names = [...names, name];
+            if (p.quiet) {
+                break;
+            }
+            p, ok = accept(p, ",");
+            if (!ok) {
+                break;
+            }
+        }
+        p, ok = expect(p, "}", "");
+    }
+    p.nodes[n].items = names;
+    if (p.quiet) {
+        return p, n;
+    }
+    if (!atWord(p, "from")) {
+        p = failExpected(p, "'from' and a library's name, as in from \"Player\"", "");
+        return p, n;
+    }
+    p = advance(p);
+    if (!at(p, "string")) {
+        p = failExpected(p, "the library's name in quotes", "");
+        return p, n;
+    }
+    let from = 0;
+    p, from = textPiece(p, 1, 1);
+    p.nodes[n].text = p.nodes[from].text;
+    p.nodes[n].value = 1;                   // where from was read, even if it's ""
+    p, ok = expect(p, ";", "");
+    return p, n;
+}
+
+function parseItem(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    let line = p.t.line;
+    let col = p.t.col;
+    let exported = false;
+    p, exported = accept(p, "export");
+    if (exported && !p.library) {
+        p = report(p, line, col, "export only means something in a library (TNKL)");
+    }
+    if (at(p, "function")) {
+        p, n = parseFunction(p);
+    } else if (at(p, "type")) {
+        p, n = parseTypedef(p);
+    } else if (at(p, "const")) {
+        p, n = parseDeclaration(p);
+        p, ok = expect(p, ";", "");
+    } else if (at(p, "import") && !exported) {
+        p, n = parseImport(p);
+        return p, n;
+    } else {
+        if (exported) {
+            p = failExpected(p, "'function', 'type' or 'const' after export", "");
+            return p, 0;
+        }
+        if (p.library) {
+            p = report(p, line, col,
+                       "only functions, types and consts can go in a library. Loose code goes in a program (TNKR).");
+        }
+        p, n = parseStatement(p);
+        return p, n;
+    }
+    p.nodes[n].exported = exported;
+    return p, n;
+}
+
+// A program (TNKR) may hold anything; a library (TNKL, a "Tinkle file")
+// only imports, functions, types and consts, and functions written with ;
+// for { }, which are made in C.
+export function readTinker(text: bytes, library: bool): Tree {
+    return readInto([blankNode("none", 0, 0)], text, library);
+}
+
+// The same, adding the file's nodes to `nodes`, which starts with the
+// blank node 0: the checker keeps every file's nodes in one list, so a
+// name can point at what it names in another file.
+export function readInto(nodes: Node[], text: bytes, library: bool): Tree {
+    let p = newParser(text, library, nodes);
+    let program = 0;
+    p, program = node(p, "program");
+    let items: int[] = [];
+    while (!at(p, "end")) {
+        if (at(p, "}")) {
+            p = report(p, p.t.line, p.t.col, "this } has no { to close");
+            p = advance(p);
+            continue;
+        }
+        let start = p.read;
+        let item = 0;
+        p, item = parseItem(p);
+        items = [...items, item];
+        if (p.quiet) {
+            p = recover(p, 0, start);
+        }
+    }
+    p.nodes[program].items = items;
+    return { nodes: p.nodes, program, problems: inOrder(p.problems) };
+}
+
+// The mistakes in order down the file (a { never closed is found at the
+// end). Insertion sort: there are few, and it keeps equal ones in order.
+function inOrder(problems: Problem[]): Problem[] {
+    for (let i = 1; i < problems.length; i++) {
+        let e = problems[i];
+        let j = i;
+        while (j > 0 && (problems[j - 1].line > e.line ||
+                         (problems[j - 1].line == e.line && problems[j - 1].col > e.col))) {
+            problems[j] = problems[j - 1];
+            j -= 1;
+        }
+        problems[j] = e;
+    }
+    return problems;
+}
+
+// What tk says about a file, a line at a time: each mistake as GS/OS's
+// tinker words it ("Notes, line 3, column 9: ..."), then with `withTree`
+// the tree. Also how many mistakes there were.
+export function readReport(name: string, text: bytes, library: bool, withTree: bool): string[], int {
+    let tree = readTinker(text, library);
+    let lines: string[] = [];
+    for (const e of tree.problems) {
+        lines = [...lines, `${name}, line ${e.line}, column ${e.col}: ${e.text}`];
+    }
+    if (withTree) {
+        lines = [...lines, treeText(tree)];
+    }
+    return lines, tree.problems.length;
+}

@@ -1,0 +1,437 @@
+// Little Code Person sings Open Apple: Paul's words (the songbook, 045),
+// word for word. A tragic love song between the Apple II's two apple keys,
+// kept apart by the space bar. A dreamy early 80s synth song: slow and dark, in E
+// minor at 88 beats a minute, half time; a music box turning over and over above
+// pulsing chords, falling synth-drum sweeps, lasers and falling stars,
+// and the Apple II's own beep. Claude's tune, for Paul's notes.
+//
+//     import { openAppleSong } from "music/openapple";
+//     try playMusic(openAppleSong(), false);    // about 3 minutes
+//
+// A duet: openAppleSongSingers() says who sings each of its lines, in
+// order ("man", "woman" or "both"). VoxBox has one voice, so it sings them
+// all; the tools that try other voices read it (tools/promo/song.js).
+//
+// Pitches are MIDI's: 60 is middle C, a semitone each. Times in beats.
+
+import { Note, Part, Song, Voice, Line, drums, plainVoice } from "MusicShop";
+
+// General MIDI's instruments and drums used here.
+const synthBass = 38;
+const musicBox = 10;        // the turning tune, high (it sounds an octave up)
+const strings = 48;         // the soft chords
+const calliope = 82;        // the pulse (a triangle)
+const squareLead = 80;      // the tune between the choruses
+const synthTom = 118;       // the falling sweeps
+const bleep = 124;          // the Apple II's beep
+const zap = 127;            // a laser
+const plink = 123;          // falling stars
+const kick = 36;
+const snare = 38;
+const clap = 39;
+const closedHat = 42;
+const crash = 49;
+
+// The Apple II's beep (Control-G): about 1,000 a second, a tenth of a second.
+const beepPitch = 83;
+const beepLength = 0.15;
+
+// A bar's chord: its bass note, low down, and three notes from the bottom.
+type Chord = {
+    root: int;
+    notes: int[];
+};
+const chEm: Chord = { root: 40, notes: [52, 55, 59] };
+const chC: Chord = { root: 36, notes: [55, 60, 64] };
+const chAm: Chord = { root: 33, notes: [57, 60, 64] };
+const chB: Chord = { root: 35, notes: [54, 59, 63] };     // B major: the dark pull home to E minor
+const chG: Chord = { root: 31, notes: [55, 59, 62] };
+const chD: Chord = { root: 38, notes: [54, 57, 62] };
+
+// How the drums play in a section.
+//   none   none at all
+//   soft   a kick on one, soft hats
+//   half   half time: kick on one and the off-beat after two, snare and
+//          clap on three, hats on the off-beats
+type Drums = "none" | "soft" | "half";
+
+// A line he sings: from which bar of its section, its words, and a note
+// for each vowel sound, [beat from that bar, pitch, beats].
+type Sung = {
+    bar: int;
+    words: string;
+    notes: float[][];
+};
+
+// A part of the song. Its length is its chords: one a bar.
+type Section = {
+    name: string;
+    chords: Chord[];
+    drums: Drums;
+    sweep: bool;            // a synth drum falls through its last beat
+    crash: bool;            // a crash on its first beat
+    bass: bool;
+    hold: bool;             // bass and chords hold the first chord all through (an ending)
+    box: float;             // the music box's loudness (0: none)
+    pulse: float;           // the pulse's
+    pad: float;             // the chords'
+    tune: float[][][];      // the lead, a bar at a time, [beat, pitch, beats] ([]: none)
+    lead: float;            // its loudness
+    fx: float[][];          // sounds: [beat from its start, instrument, pitch, beats, loudness]
+    sung: Sung[];
+    who: string[];          // who sings each of its lines: "man", "woman" or "both" ([]: both, all through)
+};
+
+function note(at: float, pitch: int, length: float, loudness: float): Note {
+    return { at: at, pitch: pitch, length: length, loudness: loudness };
+}
+
+function blank(name: string, chords: Chord[]): Section {
+    return {
+        name: name, chords: chords, drums: "half", sweep: false, crash: false,
+        bass: true, hold: false, box: 0.3, pulse: 0.18, pad: 0.18,
+        tune: [], lead: 0.4, fx: [], sung: [], who: [],
+    };
+}
+
+// ---- Sounds ----
+
+function beep(at: float): float[] {
+    return [at, bleep, beepPitch, beepLength, 0.35];
+}
+// Stars falling: plinks down a whole tone at a time, a 32nd apart.
+function stars(from: float, top: int, count: int): float[][] {
+    let found: float[][] = [];
+    for (let i = 0; i < count; i++) {
+        found = [...found, [from + i * 0.125, plink, top - i * 2, 0.2, 0.3]];
+    }
+    return found;
+}
+
+// ---- The tunes ----
+
+// The music box, an eighth a step: which chord note (3: the bottom one an
+// octave up), an octave over the chord.
+const boxSteps = [0, 2, 1, 3, 2, 1, 3, 1];
+
+// The lead between the choruses, and soft over the last one.
+const interTune: float[][][] = [
+    [[0, 76, 1.5], [1.5, 74, 0.5], [2, 72, 1], [3, 71, 1]],
+    [[0, 69, 1], [1, 71, 1], [2, 78, 2]],
+    [[0, 78, 1.5], [1.5, 76, 0.5], [2, 74, 1], [3, 71, 1]],
+    [[0, 71, 3], [3, 67, 1]],
+    [[0, 72, 1], [1, 76, 1], [2, 79, 1.5], [3.5, 76, 0.5]],
+    [[0, 75, 1], [1, 71, 1], [2, 78, 2]],
+    [[0, 79, 4]],
+    [[0, 76, 2], [2, 71, 2]],
+];
+
+// His tunes, a line at a time. The verse.
+const keyTune: float[][] = [[0, 55, 0.5], [0.5, 55, 0.5], [1, 59, 0.5], [1.5, 57, 0.25], [1.75, 55, 0.25],
+                            [2, 59, 0.5], [2.5, 57, 0.5], [3, 55, 0.25], [3.25, 55, 0.25], [3.5, 62, 0.5],
+                            [4, 59, 0.5], [4.5, 55, 0.5], [5, 57, 0.5], [5.5, 55, 2]];
+const solidTune: float[][] = [[0, 55, 0.25], [0.25, 55, 0.25], [0.5, 60, 0.5], [1, 59, 0.5], [1.5, 60, 0.5],
+                              [2, 57, 0.25], [2.25, 60, 0.5], [2.75, 59, 0.25], [3, 57, 0.25], [3.25, 55, 0.25],
+                              [3.5, 60, 0.5], [4, 57, 0.5], [4.5, 59, 0.5], [5, 57, 0.5], [5.5, 54, 2]];
+const shopTune: float[][] = [[0, 55, 0.5], [0.5, 59, 0.5], [1, 57, 0.5], [1.5, 55, 0.5], [2, 59, 0.5],
+                             [2.5, 62, 1], [3.5, 60, 0.25], [3.75, 59, 0.25], [4, 57, 0.5], [4.5, 55, 0.25],
+                             [4.75, 57, 0.25], [5, 55, 0.5], [5.5, 52, 2]];
+const resetTune: float[][] = [[0, 60, 0.5], [0.5, 60, 0.5], [1, 62, 0.5], [1.5, 60, 0.5], [2, 59, 0.5],
+                              [2.5, 57, 0.5], [3, 60, 1], [4, 57, 0.25], [4.25, 57, 0.25], [4.5, 59, 0.5],
+                              [5, 57, 0.5], [5.5, 59, 0.5], [6, 57, 0.5], [6.5, 54, 1.5]];
+// The chorus.
+const openTune: float[][] = [[0, 60, 1], [1, 59, 0.5], [1.5, 60, 1], [2.5, 59, 0.5], [3, 57, 0.5],
+                             [3.5, 55, 0.5], [4, 54, 3]];
+const closedTune: float[][] = [[0, 59, 1], [1, 59, 0.5], [1.5, 57, 1], [2.5, 55, 0.5], [3, 54, 1], [4, 52, 3]];
+const nearTune: float[][] = [[0, 55, 0.5], [0.5, 57, 0.5], [1, 60, 1], [2, 57, 0.25], [2.25, 60, 0.75],
+                             [3, 59, 0.5], [3.5, 60, 0.5], [4, 59, 1], [5, 57, 0.5], [5.5, 54, 2.5]];
+const hearTune: float[][] = [[0, 50, 0.5], [0.5, 59, 0.5], [1, 57, 0.5], [1.5, 55, 0.5], [2, 57, 0.5],
+                              [2.5, 59, 0.5], [3, 57, 0.5], [3.5, 55, 0.5], [4, 57, 0.5], [4.5, 62, 1],
+                              [5.5, 59, 0.5], [6, 52, 2]];
+
+// ---- The sections ----
+
+// The intro: the computer's switched on (beep), the music box alone,
+// stars falling; then the pulse, the bass and the drums come in.
+function introStart(): Section {
+    return { ...blank("Intro", [chEm, chC, chAm, chB]),
+             drums: "none", bass: false, pulse: 0, pad: 0,
+             fx: [beep(0), ...stars(6, 96, 12), ...stars(14, 98, 12)] };
+}
+function introBuild(): Section {
+    return { ...blank("Intro, building", [chEm, chC, chAm, chB]), sweep: true, crash: true };
+}
+
+function verse(): Section {
+    return { ...blank("Verse", [chEm, chC, chAm, chB, chEm, chC, chAm, chB]),
+             sweep: true, crash: true,
+             fx: [beep(27.75)],                        // just after "press Reset"
+             sung: [
+        { bar: 0, words: "There's a key on my keyboard with a hollow little fruit", notes: keyTune },
+        { bar: 2, words: "And a solid one across the space, the saddest kind of cute", notes: solidTune },
+        { bar: 4, words: "One's open and one's closed, like a shop, or like a heart", notes: shopTune },
+        { bar: 6, words: "Hold one down and press Reset, and they're always worlds apart", notes: resetTune },
+    ] };
+}
+
+// The chorus. soft: the drums only a kick, the music box and chords to
+// the front; full: the lead soft over him.
+function chorus(name: string, soft: bool, full: bool): Section {
+    let beat: Drums = "half";
+    if (soft) {
+        beat = "soft";
+    }
+    return { ...blank(name, [chAm, chB, chEm, chC, chAm, chB, chEm, chEm]),
+             drums: beat, sweep: true, crash: !soft,
+             pad: soft ? 0.24 : 0.18, box: soft ? 0.34 : 0.3,
+             tune: full ? interTune : [], lead: 0.2,
+             fx: stars(28, 96, 16),
+             sung: [
+        { bar: 0, words: "Open Apple, let me in", notes: openTune },
+        { bar: 2, words: "Closed Apple, where've you been", notes: closedTune },
+        { bar: 4, words: "Late at night across the space bar, so near", notes: nearTune },
+        { bar: 6, words: "I call out to you softly, but you never hear", notes: hearTune },
+    ] };
+}
+
+// Between the choruses: no singing; the lead's tune, lasers, stars.
+function interlude(): Section {
+    return { ...blank("Interlude", [chAm, chB, chEm, chC, chAm, chB, chEm, chEm]),
+             sweep: true, crash: true, tune: interTune,
+             fx: [[12, zap, 96, 0.5, 0.4], [14, zap, 91, 0.5, 0.35], ...stars(20, 98, 12),
+                  [28, zap, 96, 0.5, 0.4], [30, zap, 91, 0.5, 0.35]] };
+}
+
+// The bridge: the one way they ever touch. He sings its first half, she
+// the second. It climbs from C to "goes dark", then falls home on B.
+const handTune: float[][] = [[0, 55, 0.5], [0.5, 60, 1], [1.5, 59, 0.5], [2, 60, 1], [3, 62, 0.5],
+                             [3.5, 62, 1], [4.5, 59, 0.5], [5, 59, 0.5], [5.5, 57, 0.5], [6, 55, 2]];
+const thumbTune: float[][] = [[0, 57, 0.5], [0.5, 62, 1], [1.5, 60, 0.5], [2, 57, 1.5], [3.5, 57, 0.5],
+                              [4, 59, 0.5], [4.5, 59, 0.5], [5, 60, 0.5], [5.5, 59, 0.5], [6, 57, 0.5], [6.5, 55, 1.5]];
+const darkTune: float[][] = [[0, 55, 0.5], [0.5, 57, 0.5], [1, 60, 0.5], [1.5, 60, 0.5], [2, 62, 1.5],
+                             [3.5, 60, 0.5], [4, 59, 0.5], [4.5, 59, 0.5], [5, 62, 1], [6, 59, 0.5], [6.5, 55, 1.5]];
+const blinkTune: float[][] = [[0, 57, 0.5], [0.5, 57, 0.5], [1, 60, 0.5], [1.5, 59, 0.5], [2, 57, 1.5],
+                              [3.5, 57, 0.25], [3.75, 59, 0.25], [4, 59, 0.5], [4.5, 59, 1], [5.5, 57, 0.5], [6, 54, 2]];
+function bridge(): Section {
+    return { ...blank("Bridge", [chC, chG, chD, chEm, chC, chG, chAm, chB]),
+             drums: "soft", sweep: true, crash: true, pad: 0.26,
+             fx: [...stars(16, 98, 16), beep(27.5)],      // the stars as the world goes dark; a beep as the cursor blinks
+             sung: [
+        { bar: 0, words: "Some nights a hand spreads wide across the board", notes: handTune },
+        { bar: 2, words: "Its thumb on me, its little finger on you", notes: thumbTune },
+        { bar: 4, words: "The whole world goes dark, and for one breath we touch", notes: darkTune },
+        { bar: 6, words: "Then the cursor blinks, as if it never knew", notes: blinkTune },
+    ], who: ["man", "man", "woman", "woman"] };
+}
+
+// The ending: "Open Apple" once more, then the music box alone, holding
+// E minor, and a last beep.
+function outro(): Section {
+    return { ...blank("Ending", [chAm, chB, chEm, chEm]),
+             drums: "soft", crash: true, pad: 0.22,
+             sung: [{ bar: 0, words: "Open Apple, let me in", notes: openTune }] };
+}
+function lastChord(): Section {
+    return { ...blank("Last chord", [chEm, chEm]),
+             drums: "none", hold: true, pulse: 0, pad: 0.22, box: 0.24,
+             fx: [...stars(2, 98, 12), beep(6)] };
+}
+
+// ---- Playing a section, a bar at a time ----
+
+// The bass: the root in a dotted pulse, up an octave twice a bar; held,
+// one long note.
+function bassBar(s: Section, bar: int, at: float): Note[] {
+    let root = s.chords[s.hold ? 0 : bar].root;
+    if (s.hold) {
+        return bar == 0 ? [note(at, root, s.chords.length * 4 - 0.1, 0.85)] : [];
+    }
+    const times = [0, 0.75, 1.5, 2, 2.75, 3.5];
+    const ups = [0, 0, 12, 0, 0, 12];
+    let notes: Note[] = [];
+    for (let i = 0; i < 6; i++) {
+        notes = [...notes, note(at + times[i], root + ups[i], 0.5, i == 0 || i == 3 ? 0.85 : 0.65)];
+    }
+    return notes;
+}
+
+// The music box: eighths, an octave over the chord.
+function boxBar(s: Section, bar: int, at: float): Note[] {
+    if (s.box <= 0) {
+        return [];
+    }
+    let c = s.chords[s.hold ? 0 : bar].notes;
+    let up = [c[0] + 12, c[1] + 12, c[2] + 12, c[0] + 24];
+    let notes: Note[] = [];
+    for (let i = 0; i < 8; i++) {
+        notes = [...notes, note(at + i * 0.5, up[boxSteps[i]], 0.45, i % 2 == 0 ? s.box + 0.06 : s.box)];
+    }
+    return notes;
+}
+
+// The pulse: eighths, the chord's bottom and top in turn.
+function pulseBar(s: Section, bar: int, at: float): Note[] {
+    if (s.pulse <= 0) {
+        return [];
+    }
+    let c = s.chords[bar].notes;
+    let notes: Note[] = [];
+    for (let i = 0; i < 8; i++) {
+        notes = [...notes, note(at + i * 0.5, i % 2 == 0 ? c[0] : c[2], 0.4, s.pulse)];
+    }
+    return notes;
+}
+
+// The chords: held for the bar, or the whole section; an octave up.
+function padBar(s: Section, bar: int, at: float): Note[] {
+    if (s.pad <= 0 || (s.hold && bar > 0)) {
+        return [];
+    }
+    let length = s.hold ? s.chords.length * 4 - 0.1 : 3.9;
+    return s.chords[bar].notes.map((p) => {
+        return note(at, p + 12, length, s.pad);
+    });
+}
+
+function leadBar(s: Section, bar: int, at: float): Note[] {
+    return s.tune[bar].map((n) => {
+        return note(at + n[0], int(n[1]), n[2] - 0.05, s.lead);
+    });
+}
+
+// The sweep: a synth drum falling, a 32nd at a time, through the last beat.
+function sweepAt(at: float): Note[] {
+    let notes: Note[] = [];
+    for (let i = 0; i < 8; i++) {
+        notes = [...notes, note(at + i * 0.125, 84 - i * 6, 0.12, 0.5 - i * 0.03)];
+    }
+    return notes;
+}
+
+function drumBar(s: Section, bar: int, at: float): Note[] {
+    let notes: Note[] = [];
+    if (bar == 0 && s.crash) {
+        notes = [...notes, note(at, crash, 1, 0.7)];
+    }
+    if (s.drums == "none") {
+        return notes;
+    }
+    notes = [...notes, note(at, kick, 0.25, 1)];
+    for (let beat = 0; beat < 4; beat++) {
+        notes = [...notes, note(at + beat + 0.5, closedHat, 0.1, s.drums == "soft" ? 0.25 : 0.38)];
+    }
+    if (s.drums == "half") {
+        notes = [...notes, note(at + 1.5, kick, 0.25, 0.75), note(at + 2, snare, 0.25, 0.75),
+                 note(at + 2, clap, 0.25, 0.6)];
+    }
+    return notes;
+}
+
+// His singing: low, where his words are clearest; a little less robot
+// than Off By One, as it's a love song.
+function singer(): Voice {
+    return { ...plainVoice(), robot: 0.55 };
+}
+
+function song(sections: Section[]): Song {
+    let beat: Note[] = [];
+    let bass: Note[] = [];
+    let box: Note[] = [];
+    let pulse: Note[] = [];
+    let pad: Note[] = [];
+    let lead: Note[] = [];
+    let sweeps: Note[] = [];
+    let bleeps: Note[] = [];
+    let zaps: Note[] = [];
+    let plinks: Note[] = [];
+    let lines: Line[] = [];
+    let at = 0.0;
+    for (let s of sections) {
+        let bars = s.chords.length;
+        for (let bar = 0; bar < bars; bar++) {
+            let b = at + bar * 4;
+            beat = [...beat, ...drumBar(s, bar, b)];
+            if (s.bass) {
+                bass = [...bass, ...bassBar(s, bar, b)];
+            }
+            box = [...box, ...boxBar(s, bar, b)];
+            pulse = [...pulse, ...pulseBar(s, bar, b)];
+            pad = [...pad, ...padBar(s, bar, b)];
+            if (s.tune.length > 0) {
+                lead = [...lead, ...leadBar(s, bar, b)];
+            }
+        }
+        if (s.sweep) {
+            sweeps = [...sweeps, ...sweepAt(at + bars * 4 - 1)];
+        }
+        for (let f of s.fx) {
+            let n = note(at + f[0], int(f[2]), f[3], f[4]);
+            let which = int(f[1]);
+            if (which == bleep) {
+                bleeps = [...bleeps, n];
+            } else if (which == zap) {
+                zaps = [...zaps, n];
+            } else {
+                plinks = [...plinks, n];
+            }
+        }
+        for (let l of s.sung) {
+            let from = at + l.bar * 4;
+            lines = [...lines, { words: l.words, notes: l.notes.map((x) => {
+                return note(from + x[0], int(x[1]), x[2], 1);
+            }) }];
+        }
+        at += bars * 4;
+    }
+    return {
+        tempo: 88,
+        beats: at,
+        loopFrom: 0,
+        parts: [
+            { instrument: drums, notes: beat },
+            { instrument: synthBass, notes: bass },
+            { instrument: musicBox, notes: box },
+            { instrument: calliope, notes: pulse },
+            { instrument: strings, notes: pad },
+            { instrument: squareLead, notes: lead },
+            { instrument: synthTom, notes: sweeps },
+            { instrument: bleep, notes: bleeps },
+            { instrument: zap, notes: zaps },
+            { instrument: plink, notes: plinks },
+        ],
+        voice: singer(),
+        lines: lines,
+    };
+}
+
+// The whole song, about 3 minutes: the verse once, the chorus three
+// times (the middle one soft), the bridge before the last, and "Open
+// Apple" to end.
+function sections(): Section[] {
+    return [
+        introStart(),
+        introBuild(),
+        verse(),
+        chorus("Chorus", false, false),
+        interlude(),
+        chorus("Chorus, soft", true, false),
+        bridge(),
+        chorus("Last chorus", false, true),
+        outro(),
+        lastChord(),
+    ];
+}
+export function openAppleSong(): Song {
+    return song(sections());
+}
+
+// Who sings each of the song's lines, in order: "man", "woman" or "both".
+export function openAppleSongSingers(): string[] {
+    let found: string[] = [];
+    for (let s of sections()) {
+        for (let i = 0; i < s.sung.length; i++) {
+            found = [...found, i < s.who.length ? s.who[i] : "both"];
+        }
+    }
+    return found;
+}

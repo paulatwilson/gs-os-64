@@ -1,0 +1,6 @@
+# tk: Tinker's compiler, written in Tinker (docs/tinker-spec.md, "Tinker in Tinker")
+name = tk
+id = 7b3e19c4a8d25f60
+version = 0.1.0
+description = Tinker's compiler, written in Tinker
+copyright = Copyright © 2026 Nibble.

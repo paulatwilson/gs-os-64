@@ -1,0 +1,354 @@
+// Names and written types (tinker/check.c's second part, written again in
+// Tinker): finding what a name stands for, making names inside { }, the
+// types written in a file worked out, and names whose none has been
+// checked away (if (x != none) { ... }).
+//
+// Names are kept in one list, the checker's, as types are. Each { } being
+// checked holds the places of the names made in it; a file's top level
+// and its imports hold theirs. A newer name hides an older one.
+
+import {
+    Checker, SymKind, Field, deepest, tBad, tNothing, tInt, tFloat, tBool, tString, tError, tNone,
+    tPrintable, tBytes, fail, nameOf, newType, real, kindOf, typeWords
+} from "checker/types";
+import { withoutNone } from "checker/fitting";
+
+// A new name of this kind, for node `node` (its "var", "function" or
+// "type"), in the file being worked on.
+export function newSym(c: Checker, kind: SymKind, node: int): Checker, int {
+    let name = "";
+    if (node != 0) {
+        name = c.nodes[node].text;
+    }
+    c.syms = [...c.syms, {
+        kind, name, type: 0, node, home: c.mod, ready: false, exported: false, inputs: [],
+        outputs: [], hasOutputs: false, narrowedLine: 0, infer: false,
+    }];
+    return c, c.syms.length - 1;
+}
+
+// The newest name called `name` in this list of names, or -1.
+export function findIn(c: Checker, list: int[], name: string): int {
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+        if (c.syms[list[i]].name == name) {
+            return list[i];
+        }
+    }
+    return -1;
+}
+
+// Where a name is: the { } it's in and those around it, then the file's
+// own top level, its imports, then Tinker's built-ins. -1 if nowhere.
+export function lookup(c: Checker, name: string): int {
+    for (let s = c.scopes.length - 1; s >= 0; s -= 1) {
+        let found = findIn(c, c.scopes[s], name);
+        if (found >= 0) {
+            return found;
+        }
+    }
+    let found = findIn(c, c.modules[c.mod].top, name);
+    if (found >= 0) {
+        return found;
+    }
+    found = findIn(c, c.modules[c.mod].imports, name);
+    if (found >= 0) {
+        return found;
+    }
+    if (c.builtin >= 0 && c.mod != c.builtin) {
+        found = findIn(c, c.modules[c.builtin].top, name);
+        if (found >= 0 && c.syms[found].exported) {
+            return found;
+        }
+    }
+    return -1;
+}
+
+// Into a new { }. leave(c, was) goes back out, to how many there were.
+export function enter(c: Checker): Checker {
+    c.scopes = [...c.scopes, []];
+    return c;
+}
+
+export function leave(c: Checker, was: int): Checker {
+    if (c.scopes.length > was) {
+        c.scopes = c.scopes.slice(0, was);
+    }
+    return c;
+}
+
+// Add a name to the innermost { }.
+export function addToScope(c: Checker, s: int): Checker {
+    let last = c.scopes.length - 1;
+    c.scopes[last] = [...c.scopes[last], s];
+    return c;
+}
+
+// A name made inside { }: refused if the same { } already has it. -1 if
+// it can't be made (outside any { }, or no name).
+export function declare(c: Checker, kind: SymKind, node: int, ty: int): Checker, int {
+    if (c.scopes.length == 0 || node == 0 || c.nodes[node].text == "") {
+        return c, -1;
+    }
+    let old = findIn(c, c.scopes[c.scopes.length - 1], c.nodes[node].text);
+    if (old >= 0) {
+        c = fail(c, node, `${nameOf(c, node)} is already set on line ${c.nodes[c.syms[old].node].line}, in the same { }`);
+    }
+    let s = 0;
+    c, s = newSym(c, kind, node);
+    c.syms[s].type = ty;
+    c.syms[s].ready = true;
+    c = addToScope(c, s);
+    c.nodes[node].type = ty;
+    c.nodes[node].owner = c.owner;
+    return c, s;
+}
+
+// ---- Types written in the file ----
+
+function isVoid(c: Checker, n: int): bool {
+    return n != 0 && c.nodes[n].kind == "type-name" && c.nodes[n].text == "void";
+}
+
+// A function's written outputs: void alone means none.
+export function outputTypes(c: Checker, written: int[]): Checker, int[] {
+    let out: int[] = [];
+    if (written.length == 1 && isVoid(c, written[0])) {
+        c.nodes[written[0]].type = tNothing;
+        return c, out;
+    }
+    for (const w of written) {
+        let t = 0;
+        c, t = writtenType(c, w);
+        out = [...out, t];
+    }
+    return c, out;
+}
+
+// A function's type, from its inputs ("var" nodes, for their names) and outputs.
+export function functionType(c: Checker, vars: int[], inputs: int[], outputs: int[]): Checker, int {
+    let fields: Field[] = [];
+    for (let i = 0; i < vars.length; i++) {
+        fields = [...fields, { name: c.nodes[vars[i]].text, type: inputs[i] }];
+    }
+    let t = 0;
+    c, t = newType(c, "function");
+    c.types[t].fields = fields;
+    c.types[t].items = outputs;
+    return c, t;
+}
+
+// A type written in the file, worked out and left in its node.
+export function writtenType(c: Checker, n: int): Checker, int {
+    let t = 0;
+    c, t = writtenTypeOf(c, n);
+    if (n != 0) {
+        c.nodes[n].type = t;
+    }
+    return c, t;
+}
+
+// Map<K, V>: keys are strings or ints (Paul's choice, 12 Dec 2026). A
+// choice of texts ("a" | "b") is strings, so it may be a key too.
+function mapType(c: Checker, n: int): Checker, int {
+    let items = c.nodes[n].items;
+    if (items.length != 2) {
+        c = fail(c, n, "a Map needs its key and value types, as in Map<string, int>");
+        for (const item of items) {
+            let ignored = 0;
+            c, ignored = writtenType(c, item);
+        }
+        return c, tBad;
+    }
+    let t = 0;
+    let key = 0;
+    let of = 0;
+    c, t = newType(c, "map");
+    c, key = writtenType(c, items[0]);
+    c, of = writtenType(c, items[1]);
+    c.types[t].key = key;
+    c.types[t].of = of;
+    let k = kindOf(c, key);
+    let texts = false;
+    if (k == "union") {
+        let choices = c.types[real(c, key)].items;
+        texts = choices.length > 0;
+        for (const choice of choices) {
+            if (kindOf(c, choice) != "text") {
+                texts = false;
+            }
+        }
+    }
+    if (k != "string" && k != "int" && k != "text" && k != "bad" && !texts) {
+        c = fail(c, items[0], `a map's keys are string or int, not ${typeWords(c, key)}`);
+    }
+    return c, t;
+}
+
+function basicType(word: string): int {
+    switch (word) {
+        case "int": { return tInt; }
+        case "float": { return tFloat; }
+        case "bool": { return tBool; }
+        case "string": { return tString; }
+        case "error": { return tError; }
+        case "none": { return tNone; }
+        case "bytes": { return tBytes; }
+    }
+    return 0;
+}
+
+function writtenTypeOf(c: Checker, n: int): Checker, int {
+    if (n == 0) {
+        return c, tBad;
+    }
+    let kind = c.nodes[n].kind;
+    let items = c.nodes[n].items;
+    let t = 0;
+    switch (kind) {
+        case "type-name": {
+            let word = c.nodes[n].text;
+            if (word == "Map") {
+                return mapType(c, n);
+            }
+            if (items.length > 0) {
+                c = fail(c, n, `${nameOf(c, n)} takes no types in < >: only Map does, as in Map<string, int>`);
+                return c, tBad;
+            }
+            if (word == "void") {
+                c = fail(c, n, "void only goes after =>, or as a function's output, for one that gives back nothing");
+                return c, tBad;
+            }
+            if (word == "printable") {
+                if (n == c.printableAt) {
+                    return c, tPrintable;
+                }
+                c = fail(c, n, "printable is only for the inputs of a function made in C (written with ;), " +
+                               "as in print(text: printable);");
+                return c, tBad;
+            }
+            let b = basicType(word);
+            if (b != 0) {
+                return c, b;
+            }
+            let s = lookup(c, word);
+            if (s >= 0 && c.syms[s].kind == "type") {
+                return c, c.syms[s].type;
+            }
+            if (s >= 0) {
+                c = fail(c, n, `${nameOf(c, n)} isn't a type`);
+            } else {
+                c = fail(c, n, `unknown type: ${nameOf(c, n)}`);
+            }
+            return c, tBad;
+        }
+        case "string": {
+            c, t = newType(c, "text");
+            c.types[t].text = c.nodes[n].text;
+            return c, t;
+        }
+        case "list-of": {
+            let of = 0;
+            c, t = newType(c, "list");
+            c, of = writtenType(c, c.nodes[n].a);
+            c.types[t].of = of;
+            return c, t;
+        }
+        case "one-of": {
+            let choices: int[] = [];
+            c, t = newType(c, "union");
+            for (const item of items) {
+                let choice = 0;
+                c, choice = writtenType(c, item);
+                choices = [...choices, choice];
+            }
+            c.types[t].items = choices;
+            return c, t;
+        }
+        case "function-type": {
+            let inputs: int[] = [];
+            for (const v of items) {
+                let input = 0;
+                c, input = writtenType(c, c.nodes[v].a);
+                c.nodes[v].type = input;
+                inputs = [...inputs, input];
+            }
+            let written: int[] = [];
+            if (c.nodes[n].a != 0) {
+                written = [c.nodes[n].a];
+            }
+            let outputs: int[] = [];
+            c, outputs = outputTypes(c, written);
+            return functionType(c, items, inputs, outputs);
+        }
+        case "record-type": {
+            let fields: Field[] = [];
+            c, t = newType(c, "record");
+            for (const f of items) {
+                let name = c.nodes[f].text;
+                for (const old of fields) {
+                    if (old.name == name) {
+                        c = fail(c, f, `${nameOf(c, f)} is in this record type twice`);
+                    }
+                }
+                let ft = 0;
+                c, ft = writtenType(c, c.nodes[f].a);
+                fields = [...fields, { name, type: ft }];
+            }
+            c.types[t].fields = fields;
+            return c, t;
+        }
+    }
+    return c, tBad;
+}
+
+// ---- Narrowing ----
+
+// Names whose none has been checked away: if (x != none) and friends.
+// Each becomes a copy of the name, without none, in the innermost { }.
+export function narrow(c: Checker, cond: int, whenTrue: bool, depth: int): Checker {
+    if (cond == 0 || depth > deepest) {
+        return c;
+    }
+    let n = c.nodes[cond];
+    if (n.kind == "unary" && n.op == "!") {
+        return narrow(c, n.a, !whenTrue, depth + 1);
+    }
+    if (n.kind != "binary") {
+        return c;
+    }
+    if ((n.op == "&&" && whenTrue) || (n.op == "||" && !whenTrue)) {
+        c = narrow(c, n.a, whenTrue, depth + 1);
+        c = narrow(c, n.b, whenTrue, depth + 1);
+        return c;
+    }
+    if (!(n.op == "!=" && whenTrue) && !(n.op == "==" && !whenTrue)) {
+        return c;
+    }
+    let name = n.b;
+    if (n.a != 0 && c.nodes[n.a].kind == "name") {
+        name = n.a;
+    }
+    let other = n.a;
+    if (name == n.a) {
+        other = n.b;
+    }
+    if (name == 0 || c.nodes[name].kind != "name" || other == 0 || c.nodes[other].kind != "none") {
+        return c;
+    }
+    let s = lookup(c, c.nodes[name].text);
+    if (s < 0 || (c.syms[s].kind != "var" && c.syms[s].kind != "const") || c.syms[s].type == 0 ||
+        kindOf(c, c.syms[s].type) == "error") {
+        return c;
+    }
+    if (c.scopes.length == 0) {
+        return c;
+    }
+    let copy = c.syms[s];
+    let t = 0;
+    c, t = withoutNone(c, copy.type);
+    copy.type = t;
+    copy.narrowedLine = n.line;
+    c.syms = [...c.syms, copy];
+    c = addToScope(c, c.syms.length - 1);
+    return c;
+}

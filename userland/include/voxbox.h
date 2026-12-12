@@ -10,10 +10,15 @@
  *   buzz  a glottal pulse each period, at the pitch: a voice
  *   hiss  noise, for breath (H) and for the hissing sounds (S, SH, F)
  *
- * The buzz and breath go through three resonators in a row, the mouth's
- * first three formants (F1 to F3), and two fixed ones above; hiss for S
- * and its kind goes through one resonator of its own, beside them. A
- * vowel is three numbers: where F1, F2 and F3 are.
+ * The buzz is a Liljencrants-Fant pulse (1985): the folds part slowly,
+ * snap shut, and a little air still leaks as they settle. The buzz and
+ * breath go through the nose's pair first (a resonance and an
+ * anti-resonance, which cancel until a nasal pulls them apart), then
+ * five resonators in a row, the mouth's formants: F1 to F3 from each
+ * sound, F4 and F5 following F2. Hiss for S and its kind goes through a
+ * band of its own; the bursts of P, T and K through formants of their
+ * own, side by side, each as loud as its place in the mouth asks (Klatt's
+ * parallel branch). A vowel is three numbers: where F1, F2 and F3 are.
  *
  * Phonemes are written as codes, each one or two capital letters, with a
  * 1 after a vowel for its stress (vox_phonemes below): "HH AX L OW1" is
@@ -134,6 +139,11 @@ static bool vox_is_vowel(int p)
 #define VOX_INERTIA 2.0f            /* ms: the tongue's weight */
 #define VOX_JITTER  0.0015f
 #define VOX_SHIMMER 0.02f
+#define VOX_LF_GAIN 4.4f            /* the LF pulse as loud, through a sentence, as the old cosine one */
+#define VOX_BURST   0.4f            /* P, T and K's bursts, through their formants */
+#define VOX_NASAL_Z 450.0f          /* Hz: the nose's anti-resonance in M, N and NG (Klatt) */
+#define VOX_NASAL_P 270.0f          /* Hz: the nose's resonance, and its anti-resonance elsewhere */
+#define VOX_NASAL_Q 0.1f            /* how much quieter M, N and NG are */
 #endif
 
 /* ---- A line to say: phonemes, each with its stress, length and pitch ---- */
@@ -320,12 +330,14 @@ static void vox_plan(struct vox_line *line, const struct vox_voice *v)
  * mouth is still on its way to the vowel. Gliding the two together
  * smears hiss across the vowels either side. */
 
-struct vox_shape { float f1, f2, f3, b1, b2, b3; };
+struct vox_shape { float f1, f2, f3, b1, b2, b3, f4, f5, fnz; };
+#define VOX_SHAPE_N ((int)(sizeof(struct vox_shape) / sizeof(float)))
 /* The pitch at a moment: glided between, then eased, as a voice can't jump. */
 struct vox_pitch_key { float ms, pitch; };
 struct vox_shape_key { float ms; struct vox_shape f; };
-/* What sounds from `ms` on. */
-struct vox_source { float ms, buzz, breath, hiss, hiss_f, hiss_bw, nasal; };
+/* What sounds from `ms` on. place: a burst's, 1 the lips (P, B), 2 the
+ * tongue's tip (T, D), 3 its back (K, G); 0 for none. */
+struct vox_source { float ms, buzz, breath, hiss, hiss_f, hiss_bw, nasal, place; };
 
 /* The sharp noises, made with the tongue (S, Z, SH, ZH, CH, J, and T,
  * D, K and G's bursts): all in one band, with nothing below. The rest,
@@ -356,6 +368,62 @@ static float vox_ring(struct vox_resonator *r, float x)
     r->y2 = r->y1;
     r->y1 = y;
     return y;
+}
+
+/* An anti-resonance (Klatt's): a resonator turned inside out, a dip at
+ * its frequency. Tuned with vox_tune; y1 and y2 keep its last inputs. */
+static float vox_unring(struct vox_resonator *r, float x)
+{
+    float y = (x - r->b * r->y1 - r->c * r->y2) / r->a;
+    r->y2 = r->y1;
+    r->y1 = x;
+    return y;
+}
+
+/* The buzz, one period of it: a Liljencrants-Fant pulse, worked out once
+ * a line. The air's flow (0 shut, 1 fully open) and its change, which is
+ * what's heard. tp: when the flow peaks; te: when the folds snap shut
+ * (both of a period); ta: how long the air still leaks after (shorter
+ * is harder, a robot's). */
+#define VOX_GLOT 256
+static void vox_lf(float *flow, float *change, float tp, float te, float ta)
+{
+    float wg = 3.14159265f / tp;
+    float eps = 1 / ta;                     /* how fast the leak dies: e*ta = 1 - exp(-e(1-te)) */
+    for (int i = 0; i < 30; i++)
+        eps = (1 - (float)exp(-eps * (1 - te))) / ta;
+    float lo = -20, hi = 80, alpha = 0;
+    for (int it = 0; it < 50; it++) {       /* the swell that leaves no air over: the flow ends where it began */
+        alpha = (lo + hi) / 2;
+        float ee = -(float)exp(alpha * te) * (float)sin(wg * te), area = 0;
+        for (int n = 0; n < VOX_GLOT; n++) {
+            float t = (n + 0.5f) / VOX_GLOT;
+            area += t < te ? (float)exp(alpha * t) * (float)sin(wg * t)
+                           : -ee / (eps * ta) * ((float)exp(-eps * (t - te)) - (float)exp(-eps * (1 - te)));
+        }
+        if (area > 0)
+            lo = alpha;
+        else
+            hi = alpha;
+    }
+    float ee = -(float)exp(alpha * te) * (float)sin(wg * te), f = 0, top = 0;
+    for (int n = 0; n <= VOX_GLOT; n++) {
+        float t = (float)n / VOX_GLOT;
+        change[n] = t < te ? (float)exp(alpha * t) * (float)sin(wg * t)
+                           : -ee / (eps * ta) * ((float)exp(-eps * (t - te)) - (float)exp(-eps * (1 - te)));
+        flow[n] = f;
+        f += change[n] / VOX_GLOT;
+        if (flow[n] > top)
+            top = flow[n];
+    }
+    float power = 0;
+    for (int n = 0; n < VOX_GLOT; n++)
+        power += change[n] * change[n];
+    float even = 1 / (float)sqrt(power / VOX_GLOT);
+    for (int n = 0; n <= VOX_GLOT; n++) {   /* the flow's peak made 1; its change as strong whatever its shape */
+        flow[n] = flow[n] > 0 ? flow[n] / top : 0;
+        change[n] *= even;
+    }
 }
 
 /* A band-pass filter (after Bristow-Johnson's "Audio EQ Cookbook"): full
@@ -396,7 +464,9 @@ struct vox_say {
     float ms_at, total_ms;
     struct vox_voice voice;
     float scale;                    /* the mouth's size: formants times this */
-    struct vox_resonator r[5], nose;
+    struct vox_resonator r[5], nose, unnose;   /* the formants; the nose's resonance and anti-resonance */
+    struct vox_band burst[5];       /* a burst's formants: F2 to F5, and F6 */
+    float place;                    /* the burst's place, kept while it dies away */
     struct vox_band hiss[2];        /* one after the other, for steep sides */
     float hiss_gain;
     bool hiss_sharp;
@@ -408,7 +478,8 @@ struct vox_say {
     float bright;                   /* the last sample, for the lift */
     float tilt;                     /* the buzz, softened */
     struct vox_resonator open1;     /* F1 while the voice box is open */
-    float sm[2][6];                 /* the shape, smoothed twice */
+    float sm[2][VOX_SHAPE_N];       /* the shape, smoothed twice */
+    float flow[VOX_GLOT + 1], change[VOX_GLOT + 1];     /* one period of the buzz (vox_lf) */
     bool moving;                    /* the smoothing has somewhere to start from */
 };
 
@@ -436,9 +507,19 @@ static struct vox_shape vox_shape_of(int p, bool end)
     const struct vox_phoneme *ph = &vox_phonemes[p];
     bool diph_end = end && ph->kind == VX_DIPH;
     struct vox_shape f = { diph_end ? ph->e1 : ph->f1, diph_end ? ph->e2 : ph->f2, diph_end ? ph->e3 : ph->f3,
-                           80, 80, 110 };
+                           80, 80, 110, 0, 0, VOX_NASAL_P };
+    /* F4 and F5 follow F2: higher for a tongue forward (EE), lower for one
+     * back and lips rounded (OO, AW); R and W lower again. */
+    float up = 3400 + 0.25f * (f.f2 - 1450);
+    if (ph->kind == VX_LIQUID && (ph->code[0] == 'R' || ph->code[0] == 'W'))
+        up -= 150;
+    if (f.f2 == 0)                          /* H: no shape of its own */
+        up = 3400;
+    f.f4 = up < 3200 ? 3200 : up > 3700 ? 3700 : up;
+    f.f5 = f.f4 + 800;
     if (ph->kind == VX_NASAL) {
         f.b1 = 120; f.b2 = 300; f.b3 = 400;
+        f.fnz = VOX_NASAL_Z;                /* the nose's pair pulled apart */
     } else if (ph->kind == VX_STOP || ph->kind == VX_AFFRIC) {
         /* Shut: F1 right down (it rises as the mouth opens, a stop's
          * sign), and what voice there is, B, D and G's, a low hum only. */
@@ -453,7 +534,7 @@ static struct vox_shape vox_shape_of(int p, bool end)
 static struct vox_source vox_source_of(int p, float ms)
 {
     const struct vox_phoneme *ph = &vox_phonemes[p];
-    struct vox_source o = { ms, 0, 0, 0, ph->hiss_f, ph->hiss_bw, 0 };
+    struct vox_source o = { ms, 0, 0, 0, ph->hiss_f, ph->hiss_bw, 0, 0 };
     switch (ph->kind) {
     case VX_PAUSE:  break;
     case VX_VOWEL:
@@ -462,7 +543,7 @@ static struct vox_source vox_source_of(int p, float ms)
     case VX_NASAL:  o.buzz = 0.8f; o.nasal = 1; break;
     case VX_FRIC:   o.buzz = ph->voiced ? 0.5f : 0; o.hiss = ph->hiss / 100.0f; break;
     case VX_ASPIR:  o.breath = 1; break;
-    case VX_STOP:
+    case VX_STOP:   o.buzz = ph->voiced ? 0.35f : 0; o.place = ph->hiss_f < 1500 ? 1 : ph->hiss_f >= 2600 ? 2 : 3; break;
     case VX_AFFRIC: o.buzz = ph->voiced ? 0.35f : 0; break;
     }
     return o;
@@ -490,6 +571,14 @@ static void vox_start(struct vox_say *s, const struct vox_line *line, const stru
     s->scale = 1 + 0.18f * v->voice;
     s->noise = 0x1234567;
     s->sung = line->sung;
+    /* The buzz's shape. Human (robot 0): a real man's, measured (CMU
+     * ARCTIC's bdl, his vocal folds recorded beside his voice, 390
+     * periods of steady vowels, fitted): the flow peaks a third of the
+     * way in and the folds shut at 60%. The leak after is 3%: the fit
+     * said about 5, but 3 sits nearer a real voice's spectrum (VCTK's
+     * p254), and the fit can't tell them apart well. Robot 1: the old
+     * hard buzz, open less, snapping shut. */
+    vox_lf(s->flow, s->change, 0.33f + 0.03f * v->robot, 0.60f - 0.18f * v->robot, 0.03f - 0.022f * v->robot);
     float speed = v->speed > 0.1f ? v->speed : 0.1f;
     float t = 0;
     float owed = 0;                         /* sung: a breath's time, taken from the next sound */
@@ -555,7 +644,7 @@ static void vox_start(struct vox_say *s, const struct vox_line *line, const stru
             t += d;
             float breathe = vox_breath_ms(sd->phoneme, next) / speed;
             if (breathe > 0) {
-                struct vox_source breath = { t, 0, 0.7f, 0, 0, 0, 0 };
+                struct vox_source breath = { t, 0, 0.7f, 0, 0, 0, 0, 0 };
                 vox_source_at(s, breath);
                 t += breathe;
                 /* Sung, every sound keeps its place in time: the breath
@@ -637,7 +726,7 @@ static bool vox_render(struct vox_say *s, float *out, int n, float rate)
              * would, and a short sound doesn't quite reach its place. */
             float inertia = 1 - (float)exp(-1.0 / VOX_INERTIA);
             float *want = &f.f1;
-            for (int j = 0; j < 6; j++) {
+            for (int j = 0; j < VOX_SHAPE_N; j++) {
                 if (!s->moving)
                     s->sm[0][j] = s->sm[1][j] = want[j];
                 s->sm[0][j] += (want[j] - s->sm[0][j]) * inertia;
@@ -654,8 +743,8 @@ static bool vox_render(struct vox_say *s, float *out, int n, float rate)
             vox_tune(&s->open1, f.f1 * k, f.b1 + VOX_OPEN_B1 * human, rate);
             vox_tune(&s->r[1], f.f2 * k, f.b2, rate);
             vox_tune(&s->r[2], f.f3 * k, f.b3, rate);
-            vox_tune(&s->r[3], 3400 * k, 300, rate);
-            vox_tune(&s->r[4], 4200 * k, 450, rate);
+            vox_tune(&s->r[3], f.f4 * k, 300, rate);
+            vox_tune(&s->r[4], f.f5 * k, 450, rate);
             if (s->src[s->src_at].hiss > 0) {   /* kept while a hiss dies away */
                 /* A narrow band lets less noise through: made up for, so
                  * each sound is as loud as its table says. */
@@ -663,8 +752,15 @@ static bool vox_render(struct vox_say *s, float *out, int n, float rate)
                 s->hiss_sharp = vox_sharp(s->src[s->src_at].hiss_f, s->src[s->src_at].hiss_bw);
                 for (int h = 0; h < 2; h++)
                     vox_band_tune(&s->hiss[h], s->src[s->src_at].hiss_f * k, s->src[s->src_at].hiss_bw, rate);
+                s->place = s->src[s->src_at].place;
             }
-            vox_tune(&s->nose, 270, 100, rate);
+            if (s->place > 0) {             /* a burst's formants, where the mouth is opening to */
+                float at[5] = { f.f2, f.f3, f.f4, f.f5, 4900 }, bw[5] = { 200, 300, 400, 500, 600 };
+                for (int h = 0; h < 5; h++)
+                    vox_band_tune(&s->burst[h], at[h] * k, bw[h], rate);
+            }
+            vox_tune(&s->nose, VOX_NASAL_P, 100, rate);
+            vox_tune(&s->unnose, f.fnz, 100, rate);
             /* The pitch: along the tune, eased over about 20 ms. Speech
              * wavers a little all the time, never evenly (Klatt's flutter:
              * three slow waves that don't line up); a sung note has a
@@ -700,14 +796,11 @@ static bool vox_render(struct vox_say *s, float *out, int n, float rate)
             s->jitter = vox_noise(s) * VOX_JITTER * human;
             s->shimmer = vox_noise(s) * VOX_SHIMMER * human;
         }
-        float open = 0.7f - 0.28f * s->voice.robot, shut = 0.24f - 0.1f * s->voice.robot, g = 0;
-        float rise = open * (1 - shut);
-        if (s->phase < rise)
-            g = 0.5f * (1 - (float)cos(3.14159265 * s->phase / rise));
-        else if (s->phase < open)
-            g = (float)cos(3.14159265 * 0.5 * (s->phase - rise) / (open - rise));
-        float pulse = g - s->last;          /* what the lips let out: its change */
-        s->last = g;
+        float at = s->phase * VOX_GLOT, frac = at - (int)at;
+        int n0 = (int)at;
+        float g = s->flow[n0] + (s->flow[n0 + 1] - s->flow[n0]) * frac;
+        /* What the lips let out: the flow's change, this sample's share of it. */
+        float pulse = (s->change[n0] + (s->change[n0 + 1] - s->change[n0]) * frac) * dp * VOX_LF_GAIN;
         /* A real voice box doesn't snap shut: its buzz is softer above a
          * kilohertz or two (the more robot, the harder the snap). */
         s->tilt += (pulse - s->tilt) * ease_tilt;
@@ -723,7 +816,9 @@ static bool vox_render(struct vox_say *s, float *out, int n, float rate)
          * high voice is no louder than a deep one. */
         float source = pulse * (150 / hz) * s->buzz * 6 * (1 + s->shimmer) +
                        noise * (s->breath * VOX_BREATH + g * s->buzz * VOX_BREATHY * human);
-        float y = source;
+        /* The nose: its resonance and anti-resonance, cancelling until a
+         * nasal pulls them apart; a nasal is quieter, the mouth shut. */
+        float y = vox_ring(&s->nose, vox_unring(&s->unnose, source)) * (1 - VOX_NASAL_Q * s->nasal);
         if (g > 0.05f) {                    /* open: F1 damped (the same ringing, carried on) */
             struct vox_resonator shut = s->r[0];
             s->r[0].a = s->open1.a;
@@ -738,14 +833,28 @@ static bool vox_render(struct vox_say *s, float *out, int n, float rate)
         }
         for (int r = 1; r < 5; r++)
             y = vox_ring(&s->r[r], y);
-        if (s->nasal > 0.001f)
-            y = y * (1 - 0.7f * s->nasal) + vox_ring(&s->nose, source) * s->nasal * 1.2f;
         /* A voiced hiss (Z, V) comes in puffs, with the voice. */
         float puffs = s->buzz > 0.05f ? 0.3f + 0.7f * g : 1;
-        float hiss = vox_band_pass(&s->hiss[0], white);
-        if (s->hiss_sharp)
-            hiss = vox_band_pass(&s->hiss[1], hiss);    /* twice: steep sides, nothing below */
-        y += hiss * s->hiss_amp * s->hiss_gain * puffs * VOX_HISS;
+        if (s->place > 0 && s->hiss_amp > 0.0001f) {
+            /* A burst, through its own formants, each as loud as its place
+             * asks: the lips' flat and soft (much of it straight through),
+             * the tip's high, the back's in one lump at F2 and F3. */
+            static const float loud[3][6] = {
+                { 0.05f, 0.035f, 0.02f, 0, 0, 0.25f },    /* F2 F3 F4 F5 F6, then straight through */
+                { 0, 0.15f, 0.40f, 0.70f, 0.90f, 0 },
+                { 1.60f, 0.90f, 0.36f, 0.09f, 0, 0 },
+            };
+            const float *a = loud[(int)s->place - 1];
+            float b = a[5] * noise;
+            for (int h = 0; h < 5; h++)
+                b += a[h] * vox_band_pass(&s->burst[h], white);
+            y += b * s->hiss_amp * VOX_BURST * puffs;
+        } else if (s->place == 0) {
+            float hiss = vox_band_pass(&s->hiss[0], white);
+            if (s->hiss_sharp)
+                hiss = vox_band_pass(&s->hiss[1], hiss);    /* twice: steep sides, nothing below */
+            y += hiss * s->hiss_amp * s->hiss_gain * puffs * VOX_HISS;
+        }
         /* Five formants leave little above 4 kHz, where a real mouth has
          * more of them: the top is lifted to make up for it. */
         float lifted = y + VOX_BRIGHT * (y - s->bright);

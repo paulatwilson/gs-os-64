@@ -24,61 +24,112 @@ static struct tk_string *error_about(const struct tk_string *name, int err)
 /* A list of strings' shape, for args(). */
 const struct tk_shape tk_rt_shape_strings = { TK_SHAPE_LIST, 1, { &tk_rt_shape_string } };
 
-struct tk_two tinker_readFile(struct tk_string *name)
+/* The whole of a file, into *buf (malloc'd) and *len: 0, or GS/OS's
+ * error, with nothing to free. */
+static int read_whole(const struct tk_string *name, char **buf, usize *len)
 {
-    struct tk_two r = { 0, 0 };
+    *buf = NULL;
+    *len = 0;
     int fd = gs_open(c_text(name), GS_OPEN_READ, NULL);
-    if (fd < 0) {
-        r.a = (i64)tk_rt_text("", 0);
-        r.b = (i64)error_about(name, fd);
-        return r;
-    }
-    usize len = 0, room = 4096;
-    char *buf = malloc(room);
+    if (fd < 0)
+        return fd;
+    usize room = 4096;
+    char *b = malloc(room);
     for (;;) {
-        if (!buf)
+        if (!b)
             tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
-        i64 got = gs_read(fd, buf + len, room - len);
+        i64 got = gs_read(fd, b + *len, room - *len);
         if (got < 0) {
-            free(buf);
+            free(b);
             gs_close(fd);
-            r.a = (i64)tk_rt_text("", 0);
-            r.b = (i64)error_about(name, (int)got);
-            return r;
+            *len = 0;
+            return (int)got;
         }
         if (got == 0)
             break;
-        len += (usize)got;
-        if (len == room) {
+        *len += (usize)got;
+        if (*len == room) {
             room *= 2;
-            char *more = realloc(buf, room);
+            char *more = realloc(b, room);
             if (!more)
-                free(buf);
-            buf = more;
+                free(b);
+            b = more;
         }
     }
     gs_close(fd);
-    r.a = (i64)tk_rt_text(buf, (i64)len);
-    free(buf);
-    return r;
+    *buf = b;
+    return 0;
 }
 
-struct tk_string *tinker_writeFile(struct tk_string *name, struct tk_string *text)
+/* bytes..len into the file `name`, of type `type` if it's new; one there
+ * already keeps its own type (a TNKR stays a TNKR, as Tinker Workshop
+ * needs). The error, or none. */
+static struct tk_string *write_whole(const struct tk_string *name, const void *bytes, i64 len, const char *type)
 {
-    /* Writing over a file keeps its type (a TNKR stays a TNKR, as
-     * Tinker Workshop needs); a new file is text. */
     struct gs_file_info info;
-    const char *type = gs_info(c_text(name), &info) == GS_OK ? info.type : "TXT";
+    if (gs_info(c_text(name), &info) == GS_OK)
+        type = info.type;
     int fd = gs_open(c_text(name), GS_OPEN_WRITE, type);
     if (fd < 0)
         return error_about(name, fd);
-    i64 put = gs_write(fd, text->bytes, (u64)text->len);
+    i64 put = gs_write(fd, bytes, (u64)len);
     int closed = gs_close(fd);              /* the contents are saved here */
     if (put < 0)
         return error_about(name, (int)put);
     if (closed < 0)
         return error_about(name, closed);
     return NULL;
+}
+
+struct tk_two tinker_readFile(struct tk_string *name)
+{
+    struct tk_two r = { 0, 0 };
+    char *buf;
+    usize len;
+    int err = read_whole(name, &buf, &len);
+    if (err) {
+        r.a = (i64)tk_rt_text("", 0);
+        r.b = (i64)error_about(name, err);
+        return r;
+    }
+    r.a = (i64)tk_rt_text(buf, (i64)len);
+    free(buf);
+    return r;
+}
+
+/* A new file is text. */
+struct tk_string *tinker_writeFile(struct tk_string *name, struct tk_string *text)
+{
+    return write_whole(name, text->bytes, text->len, "TXT");
+}
+
+/* A file's bytes, exactly as they are. */
+struct tk_two tinker_readBytes(struct tk_string *name)
+{
+    struct tk_two r = { 0, 0 };
+    char *buf;
+    usize len;
+    int err = read_whole(name, &buf, &len);
+    if (err) {
+        r.a = (i64)tk_rt_bytes_new(0);
+        r.b = (i64)error_about(name, err);
+        return r;
+    }
+    struct tk_bytes *b = tk_rt_bytes_new((i64)len);
+    memcpy(b->bytes, buf, len);
+    free(buf);
+    r.a = (i64)b;
+    return r;
+}
+
+/* A new file is a program (BIN) if it starts as an ELF file does
+ * (7F 45 4C 46: 0x7F, then "ELF"), so the compiler's output runs; any
+ * other is data (DAT). */
+struct tk_string *tinker_writeBytes(struct tk_string *name, struct tk_bytes *b)
+{
+    static const u8 elf[4] = { 0x7F, 'E', 'L', 'F' };
+    bool program = b->len >= 4 && memcmp(b->bytes, elf, 4) == 0;
+    return write_whole(name, b->bytes, b->len, program ? "BIN" : "DAT");
 }
 
 /* A line typed, without its Return. Ctrl-C ends the program, as it does

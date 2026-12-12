@@ -1,0 +1,311 @@
+// Reading statements (tinker/parse.c, written again in Tinker): if, for,
+// while, switch, return and the rest, and { }.
+
+import {
+    Parser, at, atWord, advance, accept, node, failAt, failToken, failExpected, expect, enter, leave,
+    recover, takeName
+} from "reader/state";
+import { startsValue } from "reader/values";
+import { parseValue } from "reader/operators";
+import { declarationRest, parseSimple } from "reader/setting";
+
+const bracesHint = " (if, else, for and while always need { })";
+
+function parseIf(p: Parser): Parser, int {
+    let first = 0;
+    let last = 0;
+    let ok = false;
+    while (true) {
+        let n = 0;
+        p, n = node(p, "if");
+        p = advance(p);
+        if (last == 0) {
+            first = n;
+        } else {
+            p.nodes[last].c = n;    // else if: the next if hangs off this one
+        }
+        last = n;
+        p, ok = expect(p, "(", "");
+        if (ok) {
+            let a = 0;
+            p, a = parseValue(p);
+            p.nodes[n].a = a;
+            p, ok = expect(p, ")", "");
+            if (ok) {
+                let b = 0;
+                p, b = parseBlock(p, bracesHint);
+                p.nodes[n].b = b;
+            }
+        }
+        if (p.quiet) {
+            break;
+        }
+        p, ok = accept(p, "else");
+        if (!ok) {
+            break;
+        }
+        if (!at(p, "if")) {
+            let c = 0;
+            p, c = parseBlock(p, bracesHint);
+            p.nodes[n].c = c;
+            break;
+        }
+    }
+    return p, first;
+}
+
+function parseFor(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    p, n = node(p, "for");
+    p = advance(p);
+    p, ok = expect(p, "(", "");
+    if (!ok) {
+        return p, n;
+    }
+    if (at(p, "let") || at(p, "const")) {
+        let d = 0;
+        if (at(p, "let")) {
+            p, d = node(p, "let");
+        } else {
+            p, d = node(p, "const");
+        }
+        let op = p.t.kind;
+        p = advance(p);
+        let v = 0;
+        p, v = node(p, "var");
+        p, ok = takeName(p, v, false);
+        if (!p.quiet && atWord(p, "of")) {
+            p.nodes[n].kind = "for-of";
+            p.nodes[n].op = op;
+            p.nodes[n].text = p.nodes[v].text;
+            p = advance(p);
+            let a = 0;
+            p, a = parseValue(p);
+            p.nodes[n].a = a;
+            p, ok = expect(p, ")", "");
+            if (ok) {
+                let body = 0;
+                p, body = parseBlock(p, bracesHint);
+                p.nodes[n].d = body;
+            }
+            return p, n;
+        }
+        let start = 0;
+        p, start = declarationRest(p, d, v);
+        p.nodes[n].a = start;
+    } else if (!at(p, ";")) {
+        let start = 0;
+        p, start = parseSimple(p);
+        p.nodes[n].a = start;
+    }
+    p, ok = expect(p, ";", "");
+    if (!ok) {
+        return p, n;
+    }
+    if (!at(p, ";")) {
+        let b = 0;
+        p, b = parseValue(p);
+        p.nodes[n].b = b;
+    }
+    p, ok = expect(p, ";", "");
+    if (!ok) {
+        return p, n;
+    }
+    if (!at(p, ")")) {
+        let c = 0;
+        p, c = parseSimple(p);
+        p.nodes[n].c = c;
+    }
+    p, ok = expect(p, ")", "");
+    if (ok) {
+        let body = 0;
+        p, body = parseBlock(p, bracesHint);
+        p.nodes[n].d = body;
+    }
+    return p, n;
+}
+
+// switch (value) { case 1, 2: { ... } default: { ... } }. A case never
+// runs on into the next (Paul's choice), so there's no break.
+function parseSwitch(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    p, n = node(p, "switch");
+    let cases: int[] = [];
+    p = advance(p);
+    p, ok = expect(p, "(", "");
+    if (ok) {
+        let a = 0;
+        p, a = parseValue(p);
+        p.nodes[n].a = a;
+        p, ok = expect(p, ")", "");
+        if (ok) {
+            p, ok = expect(p, "{", "");
+        }
+        if (ok) {
+            let level = p.open;
+            while (!at(p, "}") && !at(p, "end")) {
+                let start = p.read;
+                let c = 0;
+                p, c = node(p, "case");
+                let values: int[] = [];
+                let isCase = false;
+                p, isCase = accept(p, "case");
+                if (isCase) {
+                    p.colonEnds = true;
+                    while (true) {
+                        let v = 0;
+                        p, v = parseValue(p);
+                        values = [...values, v];
+                        if (p.quiet) {
+                            break;
+                        }
+                        p, ok = accept(p, ",");
+                        if (!ok) {
+                            break;
+                        }
+                    }
+                    p.colonEnds = false;
+                } else {
+                    p, ok = accept(p, "default");
+                    if (!ok) {
+                        p = failExpected(p, "'case', 'default' or '}'", "");
+                    }
+                }
+                p.nodes[c].items = values;
+                if (!p.quiet) {
+                    p, ok = expect(p, ":", "");
+                    if (ok) {
+                        let body = 0;
+                        p, body = parseBlock(p, " (each case's statements go in { })");
+                        p.nodes[c].b = body;
+                    }
+                }
+                cases = [...cases, c];
+                if (p.quiet) {
+                    p = recover(p, level, start);
+                }
+            }
+            p, ok = expect(p, "}", "");
+        }
+    }
+    p.nodes[n].items = cases;
+    return p, n;
+}
+
+export function parseStatement(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    switch (p.t.kind) {
+        case "if": {
+            p, n = parseIf(p);
+            return p, n;
+        }
+        case "for": {
+            p, n = parseFor(p);
+            return p, n;
+        }
+        case "switch": {
+            p, n = parseSwitch(p);
+            return p, n;
+        }
+        case "{": {
+            p, n = parseBlock(p, "");
+            return p, n;
+        }
+        case "while": {
+            p, n = node(p, "while");
+            p = advance(p);
+            p, ok = expect(p, "(", "");
+            if (ok) {
+                let a = 0;
+                p, a = parseValue(p);
+                p.nodes[n].a = a;
+                p, ok = expect(p, ")", "");
+                if (ok) {
+                    let b = 0;
+                    p, b = parseBlock(p, bracesHint);
+                    p.nodes[n].b = b;
+                }
+            }
+            return p, n;
+        }
+        case "break": {
+            p, n = node(p, "break");
+            p = advance(p);
+        }
+        case "continue": {
+            p, n = node(p, "continue");
+            p = advance(p);
+        }
+        case "return": {
+            let values: int[] = [];
+            p, n = node(p, "return");
+            p = advance(p);
+            if (!at(p, ";")) {
+                while (true) {
+                    let v = 0;
+                    p, v = parseValue(p);
+                    values = [...values, v];
+                    if (p.quiet) {
+                        break;
+                    }
+                    p, ok = accept(p, ",");
+                    if (!ok) {
+                        break;
+                    }
+                }
+            }
+            p.nodes[n].items = values;
+        }
+        case "function", "type", "import", "export": {
+            p = failToken(p, "functions, types, imports and exports go at the top of a file, not inside { }");
+            return p, 0;
+        }
+        default: {
+            if (!startsValue(p.t.kind) && !at(p, "let") && !at(p, "const")) {
+                p = failExpected(p, "a statement", "");
+                return p, 0;
+            }
+            p, n = parseSimple(p);
+        }
+    }
+    p, ok = expect(p, ";", "");
+    return p, n;
+}
+
+// Statements in { }, read until the }, finding its feet after each mistake.
+export function parseBlock(p: Parser, hint: string): Parser, int {
+    let ok = false;
+    if (!at(p, "{")) {
+        p, ok = expect(p, "{", hint);
+        return p, 0;
+    }
+    p, ok = enter(p);
+    if (!ok) {
+        return p, 0;
+    }
+    let n = 0;
+    p, n = node(p, "block");
+    let body: int[] = [];
+    p = advance(p);
+    let level = p.open;
+    while (!at(p, "}") && !at(p, "end")) {
+        let start = p.read;
+        let s = 0;
+        p, s = parseStatement(p);
+        body = [...body, s];
+        if (p.quiet) {
+            p = recover(p, level, start);
+        }
+    }
+    if (at(p, "end")) {
+        p = failAt(p, p.nodes[n].line, p.nodes[n].col, "this { is never closed with }");
+    } else {
+        p = advance(p);
+    }
+    p.nodes[n].items = body;
+    p = leave(p);
+    return p, n;
+}

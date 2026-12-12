@@ -8,9 +8,9 @@ walk = 40,118 95,118 108,140 104,168 160,178 384,176 384,192 0,192 0,168 34,140
 block = 86,150 92,150 92,155 86,155
 exit = 38 108 60 14 2 196 178
 exit = 376 160 14 32 5 12 -1
-# fronts (written by tools/foxcroft/rooms.py)
-front = room4-sign 64 120 50 36 154
-front = room4-reeds 112 128 56 54 176
+# pieces (written by tools/foxcroft/install.py)
+front = room4-sign 62 116 54 42 154
+front = room4-reeds 110 124 60 60 176
 look = The millpond: still, deep and copper-bright with the afternoon. The old mill's wheel hasn't turned in fifty years. A weeping willow trails its fingers in the water, and fish keep breaking the surface with a soft kloop. A path runs north to the High Street and east along the bank to the beechwood.
 thing = pond,millpond,water,surface | 240 176 | The water is very clear for about a foot, and then it isn't. Every so often a fish jumps, and the ripples go out further than they should.
 thing = fish,carp,trout,roach | 240 176 | Fat, lazy fish, rising for flies. One of them looks at you for slightly too long before it goes back under.

@@ -18,5 +18,11 @@
 3141593
 2302585
 2718282
+4607182418800017408
+-4610560118520545280
+4614256656552045848
+0.1
+true
+1
 Now the square root of -1:
-Maths Test, line 31: stopped: this decimal isn't a real number
+main, line 39: stopped: this decimal isn't a real number

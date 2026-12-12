@@ -6,9 +6,10 @@
  * The world (rooms, words, ground, exits) is read from the package's
  * Rooms folder (foxcroft/world.h), the parser is foxcroft/parser.h and
  * the puzzles foxcroft/puzzles.h. Pictures are SVG (tools/foxcroft/),
+ * people as frames: eight views, eight steps each (figures, below);
  * drawn by Ink once at the window's size; on the GPU (paint_gpu) they're
  * kept pictures and a kept layer, as in Ratbags, and everything else
- * (words, boxes, smoke, ripples, the fog-hound) is Ink, drawn by the GPU
+ * (words, boxes, smoke, ripples, the pub's sign) is Ink, drawn by the GPU
  * through the frame's canvas. With no GPU, paint draws the same picture
  * with Ink. Music and sounds through Music Shop. All words in Ada.64.
  * docs/foxcroft-spec.md. */
@@ -27,7 +28,7 @@
 #define GAME "Little Foxcroft"
 enum { GAME_W = 384, GAME_H = 216, STATUS_H = 12, PIC_Y = 12, PIC_H = 192 };
 enum scene { TITLE, PLAY, ENDING, BROKEN };
-enum facing { RIGHT, LEFT, DOWN, UP };
+enum arrow { RIGHT, LEFT, DOWN, UP };
 
 static enum scene scene = TITLE;
 static tb_window *window;
@@ -38,7 +39,7 @@ static char typed[64];                    /* the parser line */
 static int typed_len;
 static char message[1200];                /* the narrator's box; empty: none */
 static u32 message_at;
-static enum facing facing = DOWN;
+static int view;                          /* which way she faces: 0 towards us, then round by the right (view_names) */
 static bool walking;
 static float walked;                      /* room units walked: picks the frame */
 static int key_dir = -1;                  /* AGI-style: an arrow tapped keeps her going */
@@ -48,11 +49,39 @@ static int route_len, route_at;
 static float target_x, target_y;
 static int fade;                          /* ms left of a fade between rooms */
 static int pending_room = -1;
-static float pending_x, pending_y;
 static bool visited[ROOMS + 1];
+static float pending_x, pending_y;
+static bool pending_door;                 /* going through the door: she comes out facing us */
+static bool wait_release;                 /* through the door with an arrow held: let go first, or she'd walk straight back */
+static float door_at;                     /* the door's swing: 0 shut to DOOR_STEPS - 1 open */
 static u32 next_bird, next_fish;
-static ink_picture *title_pic, *evelyn[3][7];   /* side, front, back; 0 standing, 1 to 6 walking */
-static const char *const views[3] = {"side", "front", "back"};
+static ink_picture *title_pic;
+
+/* ---- figures: people (and the hound) as frames ----
+ * tools/foxcroft/cast/frames.py draws each in eight views, standing
+ * (frame 0) and eight steps of a walk (1 to 8): Pictures/KEY-VIEW-N.svg;
+ * and for the people, eight frames each of idling, talking and taking:
+ * KEY-ACT-VIEW-N.svg, N 1 to 8. A frame is read when it's first wanted,
+ * not all at the start. */
+enum { VIEWS = 8, STEPS = 8, ACTS = 4, FISH = 12, FISH_AIR = 7, FIGURES = 8 };
+enum act { WALK, IDLE, TALK, TAKE };
+static const char *const act_names[ACTS] = {"", "idle", "talk", "take"};
+#define STEP_LENGTH 5.625f                /* room units a step frame, at full size: 45 a whole cycle */
+static const char *const view_names[VIEWS] = {"front", "front-right", "right", "back-right",
+                                              "back", "back-left", "left", "front-left"};
+struct figure {
+    char key[16];
+    float w, h, foot_x, foot_y;           /* the frame in room units at full size, and where its feet are */
+    ink_picture *frame[ACTS][VIEWS][STEPS + 1];
+    bool tried[ACTS][VIEWS][STEPS + 1];
+};
+static struct figure evelyn = {.key = "evelyn", .w = 48, .h = 72, .foot_x = 24, .foot_y = 67.5f};
+static struct figure hound = {.key = "hound", .w = 72, .h = 72, .foot_x = 36, .foot_y = 67.5f};
+static struct figure people_figs[FIGURES];   /* the people in rooms, by key, as they're met */
+static int talker = -1;                   /* the person in this room who's talking (room's people[]) */
+static u32 talk_until;
+static ink_picture *fish[FISH];
+static bool fish_tried;
 
 /* ---- small things the world needs ---- */
 static u32 hash(u32 n)
@@ -73,6 +102,7 @@ static void tell(const char *text)
 {
     strlcpy(message, text, sizeof message);
     message_at = elapsed;
+    talk_until = elapsed + 600 + (u32)strlen(text) * 35;   /* about as long as it takes to say */
     walking = target_on = false;
     key_dir = -1;
 }
@@ -121,6 +151,7 @@ static void enter_room(int n, float x, float y)
         return;
     }
     room_now = n;
+    talker = -1;
     struct room *r = &rooms[n];
     place_evelyn(x < 0 ? ev_x : x, y < 0 ? ev_y : y);
     target_on = false;
@@ -141,7 +172,8 @@ static void new_game(void)
     score = 0;
     typed_len = 0;
     typed[0] = 0;
-    facing = DOWN;
+    view = 0;
+    door_at = 0;
     if (!load_room(1)) {
         scene = BROKEN;
         return;
@@ -161,6 +193,18 @@ static void respond(void)
     struct command c;
     struct room *r = &rooms[room_now];
     parse(typed, r, carrying, &c);
+    /* Spoken to: someone in the room answers through her noun (TALK TO
+     * THE HATCH, KNOCK ON IT, BUY, GIVE). They talk while the box is up. */
+    talker = -1;
+    for (int i = 0; i < r->person_count; i++) {
+        struct person *o = &r->people[i];
+        if (o->flag[0] && !flag_set(o->flag))
+            continue;
+        bool theirs = o->noun[0] && is_thing(&c, 0, o->noun);
+        if ((theirs && (c.verb == V_TALK || c.verb == V_KNOCK || c.verb == V_OPEN || c.verb == V_TELL)) ||
+            ((theirs || r->person_count == 1) && (c.verb == V_BUY || c.verb == V_GIVE)))
+            talker = i;
+    }
     static char out[1200];
     if (c.verb < 0) {
         if (!c.verb_word[0])
@@ -205,7 +249,7 @@ static void respond(void)
         return tell("To leave Little Foxcroft, close the window, or choose Quit from the Game menu. The village will "
                     "keep your place. It's good at that.");
     case V_ENTER:
-        if (!strcmp(c.verb_word, "goto") && c.rest[0] >= '1' && c.rest[0] <= '5') {   /* a tester's shortcut */
+        if (!strcmp(c.verb_word, "goto") && c.rest[0] >= '1' && c.rest[0] <= '0' + ROOMS) {   /* a tester's shortcut */
             int n = c.rest[0] - '0';
             if (load_room(n)) {
                 room_now = n;
@@ -227,6 +271,19 @@ static void respond(void)
     }
     if (puzzle(&c))
         return;
+    /* A door that opens (the room's `door =` line). */
+    if (r->has_door && (c.verb == V_OPEN || c.verb == V_CLOSE) && is_thing(&c, 0, "door")) {
+        if (!near(r->door.x + r->door.w / 2, r->door.y + r->door.h, 48))
+            return tell(too_far);
+        bool open = c.verb == V_OPEN;
+        if (flags[F_DOOR] == open)
+            return tell(open ? "It's already open." : "It's already shut.");
+        flags[F_DOOR] = open;
+        play("hatch");
+        if (!open)
+            place_evelyn(ev_x, ev_y);                     /* not left standing in the doorway */
+        return;
+    }
     /* The room's own replies: `say = VERB NOUN`. */
     const char *const vname = verbs[c.verb][0];
     for (int i = 0; i < r->say_count; i++) {
@@ -435,10 +492,8 @@ static void walk_by(float dx, float dy, int dt)
         return;
     }
     float mx = dx / len * speed, my = dy / len * speed * 0.55f;
-    if (fabsf(dx) * 0.6f > fabsf(dy))
-        facing = dx > 0 ? RIGHT : LEFT;
-    else
-        facing = dy > 0 ? DOWN : UP;
+    /* Her view: 0 walking towards us, 2 to the right, 4 away, 6 to the left. */
+    view = ((int)floorf(atan2f(dx, dy) / 0.7853982f + 0.5f) + VIEWS) % VIEWS;
     float nx = ev_x + mx, ny = ev_y + my;
     bool moved = true;
     if (walkable(r, nx, ny))
@@ -460,8 +515,8 @@ static void walk_by(float dx, float dy, int dt)
     if (moved) {
         float before = walked;
         walked += speed / sc;
-        int a = (int)(before / 7.5f) % 6, b = (int)(walked / 7.5f) % 6;
-        if (a != b && (b == 0 || b == 3))
+        int a = (int)(before / STEP_LENGTH) % STEPS, b = (int)(walked / STEP_LENGTH) % STEPS;
+        if (a != b && (b == 0 || b == STEPS / 2))
             play(b ? "step1" : "step2");
     }
     /* Exits: step into one and off she goes. */
@@ -472,6 +527,7 @@ static void walk_by(float dx, float dy, int dt)
         if (ev_x >= e->x && ev_x < e->x + e->w && ev_y >= e->y && ev_y < e->y + e->h && pending_room < 0) {
             pending_room = e->room;
             pending_x = e->tx, pending_y = e->ty;
+            pending_door = !strcmp(e->flag, "door");
             fade = 500;
         }
     }
@@ -486,16 +542,27 @@ static void tick(int dt)
         if (was > 250 && fade <= 250 && pending_room >= 0) {
             enter_room(pending_room, pending_x, pending_y);
             pending_room = -1;
+            if (pending_door) {
+                view = 0;
+                key_dir = -1;
+                wait_release = true;
+            }
         }
         if (fade < 0)
             fade = 0;
     }
+    /* The door swings to where its flag says, a picture every 110 ms. */
+    float door_to = flags[F_DOOR] ? DOOR_STEPS - 1 : 0, swing = (float)dt / 110.0f;
+    if (door_at < door_to)
+        door_at = door_at + swing > door_to ? door_to : door_at + swing;
+    else
+        door_at = door_at - swing < door_to ? door_to : door_at - swing;
     if (scene != PLAY || message[0])
         return;
     /* Ambient sounds: birds where there are birds, fish in the pond. */
     if (elapsed > next_bird) {
         static const char *const birds[3] = {"bird1", "bird2", "bird3"};
-        if (room_now != 2 || random_below(3) == 0)
+        if (room_now != 6 && (room_now != 2 || random_below(3) == 0))
             play(birds[random_below(3)]);
         next_bird = elapsed + 3500 + random_below(7000);
     }
@@ -506,6 +573,10 @@ static void tick(int dt)
     if (tb_key_held(GS_USB_RIGHT_ARROW)) dx += 1, held = true;
     if (tb_key_held(GS_USB_UP_ARROW)) dy -= 1, held = true;
     if (tb_key_held(GS_USB_DOWN_ARROW)) dy += 1, held = true;
+    if (!held)
+        wait_release = false;
+    else if (wait_release)
+        dx = dy = 0, held = false;
     static bool was_held;
     if (!held && was_held && gs_uptime() - key_down_at > 350)
         key_dir = -1;                     /* held a while and let go: she stops (a tap keeps her going) */
@@ -569,14 +640,18 @@ struct drawn {
     float s;                           /* at what size */
     int w, h;
     u32 *px;
-    foundry_kept k;
+    foundry_kept k[16];                /* kept in tiles: a big piece (the briars at 4K) is more than a sheet */
+    int tiles_x, tiles_y;
     bool kept;
 };
-enum { DRAWN = 64 };
+enum { DRAWN = 256, TILE = 960, TILES = 16 };                    /* a figure is 72 frames, and there are the room's pieces */
 static struct drawn cache[DRAWN];
 static int cache_used;
 static bool short_of_room;
 static float cached_s;
+static int cached_room;                /* the room the kept pictures are for */
+static bool forget_next;               /* the sheets filled up: start them again next frame */
+static u32 forgot_at;
 static tb_layer *ground;
 
 static void forget_drawn(void)
@@ -642,17 +717,51 @@ static void copy_over(ink_canvas *c, const u32 *px, int w, int h, int x, int y, 
         }
     }
 }
+/* A kept picture drawn at dots (x, y), w by h, which may hang off the
+ * top or left of the window (Evelyn stepping in at a room's edge): the
+ * part off it is cut from the kept picture first, as a rectangle on the
+ * GPU can't start before 0. Ink drawing her instead, each frame, was slow
+ * and left her gradients out. */
+static void kept_cut(const foundry_kept *k, int x, int y, int w, int h, float opacity)
+{
+    if (w <= 0 || h <= 0 || x + w <= 0 || y + h <= 0)
+        return;
+    foundry_kept cut = *k;
+    if (x < 0) {
+        float per = (float)w / (float)cut.at.width;        /* dots on screen a dot kept */
+        u32 off = (u32)ceilf((float)-x / per);
+        if (off >= cut.at.width)
+            return;
+        int moved = (int)floorf((float)off * per + .5f);
+        cut.at.x += off, cut.at.width -= off;
+        x += moved, w -= moved;
+    }
+    if (y < 0) {
+        float per = (float)h / (float)cut.at.height;
+        u32 off = (u32)ceilf((float)-y / per);
+        if (off >= cut.at.height)
+            return;
+        int moved = (int)floorf((float)off * per + .5f);
+        cut.at.y += off, cut.at.height -= off;
+        y += moved, h -= moved;
+    }
+    if (w > 0 && h > 0)
+        foundry_draw_kept(&cut, &(struct gs_rect){(u32)x, (u32)y, (u32)w, (u32)h}, opacity);
+}
+
 /* A picture over game units (x, y, w, h). On the GPU it's kept and
- * stretched to its place; with Ink it's drawn at its own size. */
-static void picture(const ink_picture *pic, float x, float y, float w, float h, bool flip, float keep_w, float keep_h)
+ * stretched to its place; with Ink it's drawn at its own size. opacity
+ * 1 is solid (less: a ghost fading in). */
+static void picture(const ink_picture *pic, float x, float y, float w, float h, bool flip, float keep_w, float keep_h,
+                    float opacity)
 {
     int x0 = (int)floorf(dots_x(x) + .5f), y0 = (int)floorf(dots_y(y) + .5f);
     int x1 = (int)floorf(dots_x(x + w) + .5f), y1 = (int)floorf(dots_y(y + h) + .5f);
     if (x1 <= x0 || y1 <= y0)
         return;
-    if (!d.gpu && keep_w != w) {
-        /* With Ink, a picture whose size changes as she walks is drawn
-         * fresh each frame, at its own size, not kept. */
+    if (!d.gpu && (keep_w != w || opacity < 1)) {
+        /* With Ink, a picture whose size changes as she walks (or that's
+         * fading) is drawn fresh each frame, at its own size, not kept. */
         int pw = x1 - x0, ph = y1 - y0;
         static u32 *px;
         static usize room;
@@ -667,7 +776,7 @@ static void picture(const ink_picture *pic, float x, float y, float w, float h, 
         memset(px, 0, (usize)pw * (usize)ph * 4);
         ink_canvas c;
         ink_canvas_init(&c, px, pw, ph, pw, 1);
-        ink_draw_picture(&c, pic, 0, 0, (float)pw, (float)ph, 1);
+        ink_draw_picture(&c, pic, 0, 0, (float)pw, (float)ph, opacity);
         if (flip)
             for (int j = 0; j < ph; j++)
                 for (int i = 0; i < pw / 2; i++) {
@@ -680,30 +789,57 @@ static void picture(const ink_picture *pic, float x, float y, float w, float h, 
     }
     if (!d.gpu) {
         struct drawn *e = drawn(pic, x1 - x0, y1 - y0, flip);
-        if (e)
+        if (e && e->px)
             copy_over(d.c, e->px, e->w, e->h, x0, y0, false);
         return;
     }
-    /* On the GPU: drawn once at its keeping size and kept, then stretched
-     * to its place. Too big for a sheet, or no room left: Ink draws its
-     * shapes on the GPU instead (sharp, just a little slower). */
+    /* On the GPU: drawn once at its keeping size and kept, in tiles of up
+     * to TILE dots (a sheet is 1024), then stretched to its place. No room
+     * left: Ink draws its shapes on the GPU instead, for this frame only.
+     * That's slow for painted art, and Ink's own GPU sheets (6) run out
+     * on a painted figure, leaving its gradient fills out; so the kept
+     * pictures are let go at each new room, and again whenever they fill
+     * up (Evelyn's 72 frames at a big window size don't all fit), and
+     * just what's on screen is kept again (draw_play). */
     int kw = (int)ceilf(keep_w * d.s), kh = (int)ceilf(keep_h * d.s);
-    struct drawn *e = kw <= 1000 && kh <= 1000 ? drawn(pic, kw, kh, flip) : NULL;
-    if (e && !e->kept && !short_of_room) {         /* once out of room, don't ask each frame */
-        u32 row, *to = foundry_keep((u32)kw, (u32)kh, &e->k, &row);
-        if (to) {
-            for (int j = 0; j < kh; j++)
-                memcpy(to + (usize)j * row, e->px + (usize)j * (usize)kw, (usize)kw * 4);
-            foundry_kept_done(&e->k);
+    int tx = (kw + TILE - 1) / TILE, ty = (kh + TILE - 1) / TILE;
+    struct drawn *e = tx * ty <= TILES ? drawn(pic, kw, kh, flip) : NULL;
+    if (e && !e->kept && !short_of_room && e->px) {   /* once out of room, don't ask each frame */
+        int n = 0;
+        for (int j = 0; j < ty && n >= 0; j++)
+            for (int i = 0; i < tx && n >= 0; i++) {
+                int tw = kw - i * TILE < TILE ? kw - i * TILE : TILE, th = kh - j * TILE < TILE ? kh - j * TILE : TILE;
+                u32 row, *to = foundry_keep((u32)tw, (u32)th, &e->k[n], &row);
+                if (!to) {
+                    while (n > 0)
+                        foundry_drop_kept(&e->k[--n]);
+                    short_of_room = true;          /* until forget_drawn makes room again */
+                    forget_next = true;            /* next frame: only what's on screen is kept again */
+                    n = -1;
+                    break;
+                }
+                for (int r = 0; r < th; r++)
+                    memcpy(to + (usize)r * row, e->px + (usize)(j * TILE + r) * (usize)kw + (usize)(i * TILE), (usize)tw * 4);
+                foundry_kept_done(&e->k[n++]);
+            }
+        if (n > 0) {
             e->kept = true;
-        } else {
-            short_of_room = true;                  /* until forget_drawn makes room again */
+            e->tiles_x = tx, e->tiles_y = ty;
+            free(e->px);                           /* on the GPU now: the dots aren't needed */
+            e->px = NULL;
         }
     }
-    if (e && e->kept)
-        foundry_draw_kept(&e->k, &(struct gs_rect){(u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0)}, 1.0f);
-    else if (!flip)
-        ink_draw_picture(d.c, pic, pt_x(x), pt_y(y), pt(w), pt(h), 1);
+    if (e && e->kept) {
+        float fx = (float)(x1 - x0) / (float)kw, fy = (float)(y1 - y0) / (float)kh;
+        for (int j = 0, n = 0; j < e->tiles_y; j++)
+            for (int i = 0; i < e->tiles_x; i++, n++) {
+                int a = (int)floorf((float)(i * TILE) * fx + .5f), b = (int)floorf((float)(j * TILE) * fy + .5f);
+                int c = i + 1 < e->tiles_x ? (int)floorf((float)((i + 1) * TILE) * fx + .5f) : x1 - x0;
+                int g = j + 1 < e->tiles_y ? (int)floorf((float)((j + 1) * TILE) * fy + .5f) : y1 - y0;
+                kept_cut(&e->k[n], x0 + a, y0 + b, c - a, g - b, opacity);
+            }
+    } else if (!flip)
+        ink_draw_picture(d.c, pic, pt_x(x), pt_y(y), pt(w), pt(h), opacity);
 }
 
 /* ---- Ink helpers, in game units ---- */
@@ -771,6 +907,38 @@ static u32 alpha(u32 colour, float a)
     return (colour & 0xffffff) | ((u32)(a * 255.0f) << 24);
 }
 
+/* ---- figures ---- */
+static const ink_picture *read_frame(struct figure *f, int act, int v, int n)
+{
+    if (!f->tried[act][v][n]) {
+        char path[260], why[80];
+        f->tried[act][v][n] = true;
+        if (act == WALK)
+            snprintf(path, sizeof path, "%s/Pictures/%s-%s-%d.svg", package, f->key, view_names[v], n);
+        else
+            snprintf(path, sizeof path, "%s/Pictures/%s-%s-%s-%d.svg", package, f->key, act_names[act], view_names[v], n);
+        f->frame[act][v][n] = ink_open_picture(path, why, sizeof why);
+    }
+    return f->frame[act][v][n];
+}
+/* A frame missing: standing that way, then standing facing us. */
+static const ink_picture *figure_frame(struct figure *f, int act, int v, int n)
+{
+    const ink_picture *p = read_frame(f, act, v, n);
+    if (!p && (act != WALK || n))
+        p = read_frame(f, WALK, v, 0);
+    return p ? p : read_frame(f, WALK, 0, 0);
+}
+/* A figure, its feet at (x, y) in the room, sc its size there. keep: the
+ * biggest it gets in this room (the size kept on the GPU). */
+static void draw_figure(struct figure *f, int act, int v, int n, float x, float y, float sc, float keep, float opacity)
+{
+    const ink_picture *pic = figure_frame(f, act, v, n);
+    if (pic)
+        picture(pic, x - f->foot_x * sc, PIC_Y + y - f->foot_y * sc, f->w * sc, f->h * sc, false, f->w * keep,
+                f->h * keep, opacity);
+}
+
 /* ---- the room's own life: smoke, leaves, fish, a sign, the clock ---- */
 static void falling_leaves(int count, float x0, float x1, float y0)
 {
@@ -835,33 +1003,35 @@ static void church_clock(void)
     line(cx, cy, cx + sinf(m) * 7.6f, cy - cosf(m) * 7.6f, .8f, 0xff2a2a2a);
     dot(cx, cy, .9f, 0xff2a2a2a);
 }
-/* Fish rising: each jump an arc, then rings spreading out across the pond. */
+/* Fish rising: the carp's twelve frames (tools/foxcroft/fish.py: 48 by
+ * 40 units, the water at 28 down, the jump centred on 24 across), then
+ * rings going out further than they should. */
 static void pond_life(void)
 {
-    static const float pond[10][2] = {{122, 126}, {196, 118}, {300, 120}, {364, 128}, {374, 146},
-                                      {346, 164}, {260, 170}, {170, 168}, {128, 156}, {116, 140}};
-    (void)pond;
+    if (!fish_tried) {
+        fish_tried = true;
+        for (int i = 0; i < FISH; i++) {
+            char path[260], why[80];
+            snprintf(path, sizeof path, "%s/Pictures/fish-%d.svg", package, i);
+            fish[i] = ink_open_picture(path, why, sizeof why);
+        }
+    }
     for (int i = 0; i < 4; i++) {
         u32 period = 5200 + (u32)i * 1700, t = (elapsed + (u32)i * 2300) % period, round = (elapsed + (u32)i * 2300) / period;
         u32 h = hash(round * 97 + (u32)i);
         float x = 160 + (float)(h % 180), y = 128 + (float)(h / 180 % 34);
-        if (t < 520) {                                     /* the fish, in the air */
-            float f = (float)t / 520.0f;
-            float fx = x - 6 + f * 12, fy = PIC_Y + y - sinf(f * 3.1416f) * 9;
-            ellipse(fx, fy, 2.6f, 1.1f, 0xffb08a4a);
-            ellipse(fx - 2.4f, fy + .2f, 1.0f, 1.0f, 0xff8a6a3a);
-            if (t < 80)
-                ellipse(x - 6, PIC_Y + y, 3, .8f, 0xccf6efdc);
-        }
-        if (t >= 480 && t < 3600) {
-            float f = (float)(t - 480) / 3120.0f;
-            for (int k = 0; k < 3; k++) {
+        const u32 frame_ms = 75, lands = FISH_AIR * frame_ms;
+        if (t < FISH * frame_ms && fish[t / frame_ms])
+            picture(fish[t / frame_ms], x - 24, PIC_Y + y - 28, 48, 40, false, 48, 40, 1);
+        if (t >= FISH * frame_ms && t < 3600) {            /* after the frames' own rings: the long ones */
+            float f = (float)(t - lands) / (float)(3600 - lands);
+            for (int k = 0; k < 2; k++) {
                 float g = f - (float)k * .12f;
                 if (g > 0)
-                    ring(x + 6, PIC_Y + y, 3 + g * 26, 1 + g * 7, .5f, alpha(0xfff6efdc, .7f * (1 - g)));
+                    ring(x + 11, PIC_Y + y, 3 + g * 26, 1 + g * 7, .5f, alpha(0xfff6efdc, .7f * (1 - g)));
             }
         }
-        if (t >= 480 && t < 480 + 50 && elapsed > next_fish) {
+        if (t >= lands && t < lands + 50 && elapsed > next_fish) {
             play(h % 5 ? "kloop" : "splash");
             next_fish = elapsed + 400;
         }
@@ -887,30 +1057,18 @@ static void pond_life(void)
         ellipse(x + .5f, y - .8f - w * .3f, 1.6f, .5f, 0xaae6f2ff);
     }
 }
-/* The fog-hound: not a monster, just a loping, see-through grey shape
- * with no quite solid edges, drifting through the beeches. */
+/* The Fog-Hound: not a monster, just a great grey hound made of fog,
+ * loping through the beeches from left to right and fading as it goes. */
 static void fog_hound(void)
 {
+    const struct room *r = &rooms[room_now];
     u32 period = 26000;
     float f = (float)(elapsed % period) / (float)period;
-    float x = -40 + f * 360, y = PIC_Y + 146 + sinf(f * 9) * 3;
-    float lope = sinf((float)elapsed / 260.0f);
+    float x = 30 + f * 300, y = 148;
+    float sc = depth_scale(r, y);
     float fadein = f < .1f ? f / .1f : f > .85f ? (1 - f) / .15f : 1;
-    for (int k = 0; k < 3; k++) {
-        float spread = (float)k * 1.6f;
-        u32 c = alpha(0xffdcdcd6, (.16f - (float)k * .04f) * fadein);
-        ellipse(x, y - 8, 15 + spread, 6 + spread, c);                    /* body */
-        ellipse(x + 15, y - 13 + lope, 5 + spread, 4 + spread, c);        /* head */
-        ellipse(x + 20, y - 12 + lope, 3 + spread, 2 + spread, c);        /* muzzle */
-        ellipse(x + 12, y - 17 + lope, 1.4f + spread * .5f, 3 + spread * .5f, c);   /* an ear */
-        ellipse(x - 17, y - 10 - lope, 6 + spread, 1.6f + spread * .5f, c);         /* tail */
-        for (int leg = 0; leg < 4; leg++) {
-            float lx = x - 9 + (float)(leg % 2) * 4 + (float)(leg / 2) * 13;
-            float swing = (leg % 2 ? lope : -lope) * 2.5f;
-            ellipse(lx + swing, y - 1, 1.6f + spread * .5f, 5 + spread * .5f, c);
-        }
-    }
-    dot(x + 18, y - 14 + lope, .7f, alpha(0xfffff2c0, .5f * fadein));     /* an eye, faintly lit */
+    int step = 1 + (int)(f * 300 / (27.0f * sc / STEPS)) % STEPS;      /* a lope is 27 units at full size */
+    draw_figure(&hound, WALK, 2, step, x, y, sc, sc, fadein);
 }
 static void mist_bands(void)
 {
@@ -925,19 +1083,56 @@ static void draw_evelyn(void)
 {
     struct room *r = &rooms[room_now];
     float sc = depth_scale(r, ev_y);
-    int view = facing == DOWN ? 1 : facing == UP ? 2 : 0;
-    int frame = walking ? 1 + (int)(walked / 7.5f) % 6 : 0;
-    const ink_picture *pic = evelyn[view][frame];
-    if (!pic)
-        return;
-    float w = 48 * sc, h = 72 * sc;
+    int step = walking ? 1 + (int)(walked / STEP_LENGTH) % STEPS : 0;
     /* her shadow, soft on the ground */
     ellipse(ev_x, PIC_Y + ev_y, 9 * sc, 2.2f * sc, 0x40140c06);
-    float keep = r->s1 * 1.1f;
-    picture(pic, ev_x - 24 * sc, PIC_Y + ev_y - 70 * sc, w, h, facing == LEFT, 48 * keep, 72 * keep);
+    draw_figure(&evelyn, WALK, view, step, ev_x, ev_y, sc, r->s1 * 1.1f, 1);
+}
+/* ---- people in the room ---- */
+static struct figure *person_figure(const char *key)
+{
+    for (int i = 0; i < FIGURES; i++)
+        if (!strcmp(people_figs[i].key, key))
+            return &people_figs[i];
+    for (int i = 0; i < FIGURES; i++)
+        if (!people_figs[i].key[0]) {
+            struct figure *f = &people_figs[i];
+            strlcpy(f->key, key, sizeof f->key);
+            f->w = 48, f->h = 72, f->foot_x = 24, f->foot_y = 67.5f;
+            return f;
+        }
+    return NULL;
+}
+static int view_named(const char *name)
+{
+    for (int v = 0; v < VIEWS; v++)
+        if (!strcmp(view_names[v], name))
+            return v;
+    return 0;
+}
+static bool person_here(const struct person *o) { return !o->flag[0] || flag_set(o->flag); }
+/* Idling, or talking while she's spoken to; facing their own way, or
+ * Evelyn when she's near. */
+static void draw_person(int i)
+{
+    struct room *r = &rooms[room_now];
+    struct person *o = &r->people[i];
+    struct figure *f = person_figure(o->key);
+    if (!f)
+        return;
+    float sc = depth_scale(r, o->y), dx = ev_x - o->x, dy = ev_y - o->y;
+    int v = view_named(o->view);
+    if (dx * dx + dy * dy * 4 < 70 * 70)
+        v = ((int)floorf(atan2f(dx, dy) / 0.7853982f + 0.5f) + VIEWS) % VIEWS;
+    bool talking = i == talker && message[0] && elapsed < talk_until;
+    int n = 1 + (int)((elapsed + (u32)i * 470) / (talking ? 110 : 170)) % 8;
+    ellipse(o->x, PIC_Y + o->y, 9 * sc, 2.2f * sc, 0x40140c06);
+    draw_figure(f, talking ? TALK : IDLE, v, n, o->x, o->y, sc, sc, 1);
 }
 static bool front_shown(const struct front *f)
 {
+    if (f->flag[0] && !flag_set(f->flag))
+        return false;
     usize n = strlen(f->name);
     if (n > 7 && !strcmp(f->name + n - 7, "-briars"))
         return !flags[F_TOLL];
@@ -1065,7 +1260,7 @@ static void backdrop(const ink_picture *pic, int key, float top, float height)
     int x1 = (int)floorf(dots_x(GAME_W) + .5f), y1 = (int)floorf(dots_y(top + height) + .5f);
     if (!d.gpu) {
         struct drawn *e = drawn(pic, x1 - x0, y1 - y0, false);
-        if (e)
+        if (e && e->px)
             copy_over(d.c, e->px, e->w, e->h, x0, y0, true);
         return;
     }
@@ -1096,6 +1291,14 @@ static void backdrop(const ink_picture *pic, int key, float top, float height)
 static void draw_play(void)
 {
     struct room *r = &rooms[room_now];
+    /* A new room, or the sheets full: let the kept pictures go. Full
+     * again within a second: wait, or it would be every frame. */
+    if (cached_room != room_now || (forget_next && elapsed - forgot_at > 1000)) {
+        forget_drawn();
+        cached_room = room_now;
+        forget_next = false;
+        forgot_at = elapsed;
+    }
     backdrop(r->background, room_now, PIC_Y, PIC_H);
     /* life behind her */
     if (room_now == 1)
@@ -1106,22 +1309,40 @@ static void draw_play(void)
         pond_life();
     if (room_now == 5)
         fog_hound();
-    /* front pieces behind her, Evelyn, then those in front */
-    for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < r->front_count; i++) {
-            struct front *f = &r->fronts[i];
-            if (!front_shown(f) || (pass == 0) != (f->base <= ev_y))
-                continue;
-            picture(f->pic, f->x, PIC_Y + f->y, f->w, f->h, false, f->w, f->h);
+    if (r->has_door) {
+        const struct door *o = &r->door;
+        picture(o->pic[(int)(door_at + .5f)], o->x, PIC_Y + o->y, o->w, o->h, false, o->w, o->h, 1);
+    }
+    /* Front pieces, people and Evelyn, furthest first: a front piece by
+     * its baseline, a person by their feet. */
+    struct { float y; int kind, i; } order[MAX_FRONTS + MAX_PEOPLE + 1];
+    int n = 0;
+    for (int i = 0; i < r->front_count; i++)
+        if (front_shown(&r->fronts[i]))
+            order[n].y = r->fronts[i].base - 0.01f, order[n].kind = 0, order[n++].i = i;
+    for (int i = 0; i < r->person_count; i++)
+        if (person_here(&r->people[i]))
+            order[n].y = r->people[i].y, order[n].kind = 1, order[n++].i = i;
+    order[n].y = ev_y, order[n].kind = 2, order[n++].i = 0;
+    for (int i = 1; i < n; i++)                    /* a handful: insertion sort */
+        for (int j = i; j > 0 && order[j].y < order[j - 1].y; j--) {
+            __typeof__(order[0]) t = order[j];
+            order[j] = order[j - 1], order[j - 1] = t;
         }
-        if (pass == 0)
+    for (int i = 0; i < n; i++) {
+        if (order[i].kind == 0) {
+            struct front *f = &r->fronts[order[i].i];
+            picture(f->pic, f->x, PIC_Y + f->y, f->w, f->h, false, f->w, f->h, 1);
+        } else if (order[i].kind == 1)
+            draw_person(order[i].i);
+        else
             draw_evelyn();
     }
     if (room_now == 2)
         pub_sign();
     if (room_now == 5)
         mist_bands();
-    if (room_now != 2)
+    if (room_now != 2 && room_now != 6)
         falling_leaves(room_now == 5 ? 14 : 7, room_now == 3 ? 20 : 0, room_now == 3 ? 200 : GAME_W, 10);
     if (fade > 0) {
         float a = fade > 250 ? (float)(500 - fade) / 250.0f : (float)fade / 250.0f;
@@ -1258,15 +1479,10 @@ static bool load_pictures(void)
     char path[260], why[80];
     snprintf(path, sizeof path, "%s/Pictures/title.svg", package);
     title_pic = ink_open_picture(path, why, sizeof why);
-    for (int v = 0; v < 3; v++)
-        for (int i = 0; i < 7; i++) {
-            snprintf(path, sizeof path, "%s/Pictures/evelyn-%s-%d.svg", package, views[v], i);
-            evelyn[v][i] = ink_open_picture(path, why, sizeof why);
-            if (!evelyn[v][i]) {
-                snprintf(bad_file, sizeof bad_file, "Pictures/evelyn-%s-%d.svg: %s", views[v], i, why);
-                return false;
-            }
-        }
+    if (!figure_frame(&evelyn, WALK, 0, 0)) {              /* the rest of her are read as she turns and walks */
+        snprintf(bad_file, sizeof bad_file, "Pictures/evelyn-front-0.svg");
+        return false;
+    }
     return true;
 }
 

@@ -12,8 +12,8 @@
 #ifndef FOXCROFT_PUZZLES_H
 #define FOXCROFT_PUZZLES_H
 
-enum { F_POT, F_OAK, F_WOUND, F_STONE, F_TOLL, F_BELL, F_GLINT, FLAGS };
-static const char *const flag_names[FLAGS] = {"pot", "oak", "wound", "stone", "toll", "bell", "glint"};
+enum { F_POT, F_OAK, F_WOUND, F_STONE, F_TOLL, F_BELL, F_GLINT, F_DOOR, FLAGS };
+static const char *const flag_names[FLAGS] = {"pot", "oak", "wound", "stone", "toll", "bell", "glint", "door"};
 static bool flags[FLAGS];
 static bool carrying[ITEMS];
 static int score;

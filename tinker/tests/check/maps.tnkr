@@ -1,0 +1,68 @@
+// Maps: Map<K, V>, keys strings or ints. Mistakes get a message saying
+// how to put them right.
+
+let ages: Map<string, int>;
+let byId: Map<int, string>;
+let nested: Map<string, Map<string, int>>;
+let name = "Paul";
+
+// Right: each line here gives no message.
+ages["Ann"] = 30;
+ages[name] += 1;
+ages["Bob"] -= 2;
+byId[7] = "seven";
+byId[7] += "!";
+let age = ages["Ann"];
+let years: int = ages["Ann"] ?? 0;
+if (age != none) {
+    years = age + 1;
+}
+let size = ages.size + ages.keys().length + ages.values().length;
+let known = ages.has(name) && byId.has(7);
+let fewer = ages.without("Ann");
+let same = ages == fewer || ages != fewer;
+let names: string[] = ages.keys();
+let ids: int[] = byId.keys();
+let words: string[] = byId.values();
+for (const k of ages.keys()) {
+    print(k);
+}
+let inner = nested["x"] ?? ages;
+inner["y"] = 2;
+nested["x"] = inner;
+type Mode = "text" | "desktop";
+let modes: Map<Mode, bool>;
+modes["text"] = true;
+type Scope = { names: Map<string, int>; up: string; };
+let scope: Scope = { names: ages, up: "" };
+scope.names["z"] = 1;
+let scopes: Map<string, int>[] = [ages];
+scopes[0]["w"] = 3;
+
+// Wrong.
+let w1: Map<float, int>;
+let w2: Map<bool, string>;
+let w3: Map<string>;
+let w4: Map<string, int, int>;
+let w5: Map;
+let w6: int<string>;
+ages[1] = 2;
+ages["Ann"] = "thirty";
+let w7: int = ages["Ann"];
+let w8 = ages["Ann"] + 1;
+ages.set("Ann", 1);
+let w9 = ages.get("Ann");
+ages.delete("Ann");
+let w10 = ages.length;
+ages.size = 3;
+for (const k of ages) {
+    print(k);
+}
+nested["x"]["y"] = 1;
+nested["x"]["y"] += 1;
+let w11 = ages.has(3);
+let w12: Map<string, string> = ages;
+let w13 = byId["7"];
+ages["Ann"] = none;
+let w14 = `${ages}`;
+let w15: Map<(n: int) => int, int>;

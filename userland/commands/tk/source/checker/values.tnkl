@@ -1,0 +1,398 @@
+// Checking values (tinker/check.c's pass 3, written again in Tinker): the
+// type of every value worked out and left in its node, each name pointed
+// at what it names. Calls, operators, lists and records, and arrows each
+// have a file of their own; they and statements call each other, as a
+// value may hold an arrow and an arrow holds statements.
+//
+// A function given `want` is told where the value is going, which gives
+// [] and { } their types; 0 says nowhere in particular.
+
+import {
+    Checker, tBad, tInt, tFloat, tBool, tString, tNone, fail, nameOf, newType, real, kindOf, typeWords
+} from "checker/types";
+import {
+    fits, isNumber, isKind, isText, hasNone, withoutNone, withNone, either, holdsFunction
+} from "checker/fitting";
+import { lookup, enter, leave, narrow } from "checker/names";
+import { call, tryValue } from "checker/calls";
+import { binary } from "checker/operators";
+import { listValue, recordValue } from "checker/shapes";
+import { arrow, condition } from "checker/statements";
+
+// ---- One value ----
+
+// A value used as one thing: not nothing, not several.
+export function one(c: Checker, n: int, t: int): Checker, int {
+    let k = c.types[t].kind;
+    let who = "this";
+    if (c.nodes[n].kind == "call") {
+        who = nameOf(c, c.nodes[n].a);
+    }
+    if (k == "results") {
+        let count = c.types[t].items.length;
+        c = fail(c, n, `${who} gives back ${count} things (${typeWords(c, t)}): take them all, as in let a, b = ...; or use try`);
+        return c, tBad;
+    }
+    if (k == "nothing") {
+        c = fail(c, n, `${who} gives back nothing`);
+        return c, tBad;
+    }
+    return c, t;
+}
+
+export function single(c: Checker, n: int, want: int): Checker, int {
+    let t = 0;
+    c, t = value(c, n, want);
+    return one(c, n, t);
+}
+
+// ---- Fitting, with messages ----
+
+// Why a record doesn't fit, for the message: a field w needs that v
+// hasn't, or "-" and a field v has that w hasn't; "" if neither.
+function recordWhy(c: Checker, v: int, w: int): string {
+    let rv = c.types[real(c, v)];
+    let rw = c.types[real(c, w)];
+    if (rv.kind != "record" || rw.kind != "record") {
+        return "";
+    }
+    for (const fw of rw.fields) {
+        let found = false;
+        for (const fv of rv.fields) {
+            found = found || fv.name == fw.name;
+        }
+        if (!found) {
+            return fw.name;
+        }
+    }
+    for (const fv of rv.fields) {
+        let found = false;
+        for (const fw of rw.fields) {
+            found = found || fv.name == fw.name;
+        }
+        if (!found) {
+            return "-" + fv.name;
+        }
+    }
+    return "";
+}
+
+// Check that a value (at node `at`, of type v) fits where w is wanted.
+export function expect(c: Checker, at: int, v: int, w: int, where: string): Checker {
+    if (fits(c, v, w)) {
+        return c;
+    }
+    let why = recordWhy(c, v, w);
+    let message = "";
+    if (why.startsWith("-")) {
+        message = `${where}: ${typeWords(c, w)} has no field ${why.slice(1)}`;
+    } else if (why != "") {
+        message = `${where}: field ${why} is missing (${typeWords(c, w)} needs it)`;
+    } else {
+        let maybe = kindOf(c, v) == "none";
+        if (!maybe && hasNone(c, v)) {
+            let bare = 0;
+            c, bare = withoutNone(c, v);
+            maybe = fits(c, bare, w);
+        }
+        if (maybe) {
+            message = `${where}: this may be none, and ${typeWords(c, w)} can't be. Check first, as in if (x != none) { ... }`;
+        } else {
+            message = `${where}: expected ${typeWords(c, w)}, not ${typeWords(c, v)}`;
+        }
+    }
+    c = fail(c, at, message);
+    return c;
+}
+
+// ---- Fields and names ----
+
+// n.field, where n's type t is already worked out.
+export function memberOf(c: Checker, n: int, t: int): Checker, int {
+    let r = real(c, t);
+    let k = c.types[r].kind;
+    let name = c.nodes[n].text;
+    if (k == "bad") {
+        return c, tBad;
+    }
+    if (hasNone(c, t) && k != "error") {
+        let of = nameOf(c, c.nodes[n].a);
+        c = fail(c, n, `${of} may be none: check first, as in if (${of} != none) { ... }`);
+        return c, tBad;
+    }
+    if (k == "record") {
+        for (const f of c.types[r].fields) {
+            if (f.name == name) {
+                return c, f.type;
+            }
+        }
+        c = fail(c, n, `${typeWords(c, t)} has no field ${nameOf(c, n)}`);
+        return c, tBad;
+    }
+    let text = isText(c, r);
+    if ((k == "list" || k == "bytes" || text) && name == "length") {
+        return c, tInt;
+    }
+    if (text && name == "bytes") {
+        return c, tInt;
+    }
+    if (k == "map" && name == "size") {
+        return c, tInt;
+    }
+    if (k == "map" && name == "length") {
+        c = fail(c, n, "a map has no field length: how many keys it has is its size, as in m.size");
+    } else {
+        c = fail(c, n, `${typeWords(c, t)} has no field ${nameOf(c, n)}`);
+    }
+    return c, tBad;
+}
+
+export function member(c: Checker, n: int): Checker, int {
+    let t = 0;
+    let a = c.nodes[n].a;
+    c, t = single(c, a, 0);
+    if (c.nodes[n].op != "?.") {
+        return memberOf(c, n, t);
+    }
+    // a?.name: none if a is, else its field
+    if (kindOf(c, t) != "bad" && !hasNone(c, t)) {
+        c = fail(c, n, `${nameOf(c, a)} can never be none, so use . here: ${nameOf(c, a)}.${c.nodes[n].text}`);
+        return memberOf(c, n, t);
+    }
+    let bare = 0;
+    c, bare = withoutNone(c, t);
+    c, t = memberOf(c, n, bare);
+    return withNone(c, t);
+}
+
+// A variable used inside an arrow, from the function or { } around it:
+// the arrow, and each arrow between it and the variable's own function,
+// keep the variable's box (Paul's choice: they see it live). One that
+// can hold a function is refused, since a box holding an arrow that holds
+// the box could never be freed (Paul's choice A, 9 Dec 2026).
+function see(c: Checker, n: int, s: int): Checker {
+    let v = c.syms[s].node;
+    if (c.nodes[v].global || c.nodes[v].owner == c.owner) {
+        return c;
+    }
+    if (holdsFunction(c, c.syms[s].type, 0)) {
+        let name = nameOf(c, n);
+        c = fail(c, n, `an arrow can't use ${name} from around it, since ${name} can hold a function (it could hold ` +
+                       "the arrow itself, and never be freed): hand it in as an input");
+        return c;
+    }
+    c.nodes[v].boxed = true;
+    let a = c.owner;
+    while (a != 0 && a != c.nodes[v].owner) {
+        if (!c.nodes[a].captures.includes(v)) {
+            c.nodes[a].captures = [...c.nodes[a].captures, v];
+        }
+        a = c.nodes[a].up;
+    }
+    return c;
+}
+
+function nameValue(c: Checker, n: int): Checker, int {
+    let s = lookup(c, c.nodes[n].text);
+    if (s < 0) {
+        c = fail(c, n, `unknown name: ${nameOf(c, n)}`);
+        return c, tBad;
+    }
+    let sym = c.syms[s];
+    c.nodes[n].decl = sym.node;
+    switch (sym.kind) {
+        case "func": {
+            if (c.nodes[sym.node].external) {
+                let name = nameOf(c, n);
+                c = fail(c, n, `${name} is made in C, and those can't be values yet: wrap it in an arrow, ` +
+                               `as in (text: string) => { ${name}(text); }`);
+                return c, tBad;
+            }
+            let t = c.nodes[sym.node].type;
+            return c, t != 0 ? t : tBad;
+        }
+        case "type": {
+            c = fail(c, n, `${nameOf(c, n)} is a type, not a value`);
+            return c, tBad;
+        }
+    }
+    if (!sym.ready) {
+        let line = c.nodes[sym.node].line;
+        if (c.func >= 0) {
+            c = fail(c, n, `${nameOf(c, n)} is set on line ${line}, below this function: a function can only use variables set above it`);
+        } else {
+            c = fail(c, n, `${nameOf(c, n)} is used before its let on line ${line}`);
+        }
+        return c, tBad;
+    }
+    c = see(c, n, s);
+    return c, sym.type != 0 ? sym.type : tBad;
+}
+
+// ---- Values ----
+
+// A decimal as written: too big for a float is a mistake.
+export function decimal(c: Checker, n: int): Checker {
+    let d, err = float(c.nodes[n].text);
+    if (err != none) {
+        c = fail(c, n, "this decimal is too big for a float (the most is about 1.8e308)");
+    }
+    return c;
+}
+
+// A value's type, checked; `want` (or 0) is where it's going, which
+// gives [] and { } their types. Left in the node.
+export function value(c: Checker, n: int, want: int): Checker, int {
+    if (n == 0) {
+        return c, tBad;
+    }
+    let node = c.nodes[n];
+    let t = tBad;
+    switch (node.kind) {
+        case "int": {
+            if (node.value < 0) {
+                c = fail(c, n, "this number is too big for an int (the most is 9223372036854775807)");
+            }
+            t = tInt;
+        }
+        case "float": {
+            c = decimal(c, n);
+            t = tFloat;
+        }
+        case "string": {
+            c, t = newType(c, "text");
+            c.types[t].text = node.text;
+        }
+        case "template": {
+            for (const item of node.items) {
+                let v = 0;
+                c, v = single(c, item, 0);
+                let k = kindOf(c, v);
+                if (k != "int" && k != "float" && k != "bool" && !isText(c, v) && k != "bad") {
+                    let hint = k == "bytes" ? ": for the text bytes hold, use string(b)" : "";
+                    c = fail(c, item, `a template shows numbers, bools and strings, not ${typeWords(c, v)}${hint}`);
+                }
+            }
+            t = tString;
+        }
+        case "true", "false": {
+            t = tBool;
+        }
+        case "none": {
+            t = tNone;
+        }
+        case "name": {
+            c, t = nameValue(c, n);
+        }
+        case "list": {
+            c, t = listValue(c, n, want);
+        }
+        case "record": {
+            c, t = recordValue(c, n, want);
+        }
+        case "unary": {
+            if (node.op == "-" && node.a != 0 && c.nodes[node.a].kind == "int") {
+                c.nodes[node.a].type = tInt;            // -9223372036854775808 is allowed
+                t = tInt;
+            } else {
+                c, t = single(c, node.a, 0);
+                if (node.op == "!" && !isKind(c, t, "bool")) {
+                    c = fail(c, n, `! turns a bool round, and this is ${typeWords(c, t)}`);
+                }
+                if (node.op == "-" && !isNumber(c, t)) {
+                    c = fail(c, n, `- works on numbers, and this is ${typeWords(c, t)}`);
+                }
+                if (node.op == "~" && !isKind(c, t, "int")) {
+                    let hint = "";
+                    if (isKind(c, t, "bool")) {
+                        hint = ": to turn a bool round, use !";
+                    } else if (isNumber(c, t)) {
+                        hint = ": make a decimal whole first, as in int(x)";
+                    }
+                    c = fail(c, n, `~ turns over the bits of a whole number (int), and this is ${typeWords(c, t)}${hint}`);
+                }
+            }
+            if (node.op == "!") {
+                t = tBool;
+            }
+            if (node.op == "~") {
+                t = tInt;
+            }
+        }
+        case "binary": {
+            c, t = binary(c, n);
+        }
+        case "try": {
+            c, t = tryValue(c, n);
+        }
+        case "call": {
+            c, t = call(c, n);
+        }
+        case "arrow": {
+            c, t = arrow(c, n, want);
+        }
+        case "choose": {
+            c = condition(c, node.a, "? :");
+            let was = c.scopes.length;
+            let b = 0;
+            let e = 0;
+            c = enter(c);
+            c = narrow(c, node.a, true, 0);
+            c, b = single(c, node.b, want);
+            c = leave(c, was);
+            c = enter(c);
+            c = narrow(c, node.a, false, 0);
+            c, e = single(c, node.c, want);
+            c = leave(c, was);
+            c, t = either(c, b, e);
+            if (t == 0) {
+                c = fail(c, n, `this ? : gives back ${typeWords(c, b)} or ${typeWords(c, e)}: they need to be one type`);
+                t = tBad;
+            }
+        }
+        case "member": {
+            c, t = member(c, n);
+        }
+        case "index": {
+            c, t = index(c, n);
+        }
+    }
+    c.nodes[n].type = t;
+    return c, t;
+}
+
+// l[i], s[i], b[i] and m[k].
+export function index(c: Checker, n: int): Checker, int {
+    let a = c.nodes[n].a;
+    let at = c.nodes[n].b;
+    let l = 0;
+    c, l = single(c, a, 0);
+    let r = real(c, l);
+    let k = c.types[r].kind;
+    if (k == "map") {                           // m[k]: its value, or none if k isn't there
+        let key = c.types[r].key;
+        let got = 0;
+        c, got = single(c, at, key);
+        c = expect(c, at, got, key, "a key of this map");
+        return withNone(c, c.types[r].of);
+    }
+    let i = 0;
+    c, i = single(c, at, 0);
+    if (!isKind(c, i, "int")) {
+        c = fail(c, at, `an index is an int, not ${typeWords(c, i)}`);
+    }
+    if (k == "list") {
+        let of = c.types[r].of;
+        return c, of != 0 ? of : tBad;
+    }
+    if (k == "bytes") {
+        return c, tInt;
+    }
+    if (k != "bad" && isText(c, l)) {
+        return c, tString;                      // one character
+    }
+    if (k != "bad") {
+        c = fail(c, n, `only a list, bytes, a map or a string has items, and this is ${typeWords(c, l)}`);
+    }
+    return c, tBad;
+}

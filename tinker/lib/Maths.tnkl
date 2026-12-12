@@ -23,6 +23,12 @@ export function atan2(y: float, x: float): float; // the angle of the point (x, 
 export function log(x: float): float;           // the natural log
 export function exp(x: float): float;
 
+// A decimal's 64 bits (IEEE 754), as an int, and back: floatBits(1.0) is
+// 0x3FF0000000000000. For writing decimals into files and machine code.
+// bitsFloat stops on bits that aren't a real number (infinity, NaN).
+export function floatBits(x: float): int;
+export function bitsFloat(bits: int): float;
+
 // A number at random, 0 or more and below 1, as JavaScript's
 // Math.random(): floor(random() * 6) + 1 throws a die. Different each
 // time the program runs. Not for secrets.

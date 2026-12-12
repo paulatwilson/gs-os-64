@@ -1,0 +1,137 @@
+// Maps: Map<K, V>, keys strings or ints, kept in the order they were
+// first added. The output must be exactly maps.expected.
+
+function show(m: Map<string, int>): string {
+    let parts: string[] = [];
+    for (const k of m.keys()) {
+        parts = [...parts, `${k}=${m[k] ?? -1}`];
+    }
+    return `{${parts.join(", ")}}`;
+}
+
+// Set, read, ask, and count.
+let ages: Map<string, int>;
+print(`${ages.size} ${show(ages)}`);
+ages["Ann"] = 30;
+ages["Bob"] = 25;
+ages["Cat"] = 41;
+ages["Ann"] = 31;                       // keeps its place
+print(`${ages.size} ${show(ages)}`);
+print(`${ages["Bob"] ?? -1} ${ages["Zed"] ?? -1} ${ages.has("Cat")} ${ages.has("cat")}`);
+let bob = ages["Bob"];
+if (bob != none) {
+    print(bob + 1);
+}
+let zed = ages["Zed"];
+print(zed == none);
+print(`${ages.keys().join(" ")} / ${ages.values().map((n) => { return `${n}`; }).join(" ")}`);
+
+// without gives a new map; adding a key again puts it last.
+let fewer = ages.without("Ann");
+print(`${show(ages)} / ${show(fewer)} / ${show(fewer.without("Nobody"))}`);
+fewer["Ann"] = 5;
+print(show(fewer));
+
+// Copies are values: a change to one leaves the other as it was.
+let copied = ages;
+copied["Ann"] = 99;
+copied["Dan"] = 7;
+print(`${show(ages)} / ${show(copied)}`);
+
+// += on a key that isn't there starts from empty: 0, 0.0 or "".
+let counts: Map<string, int>;
+for (const w of "the cat and the hat and the bat".split(" ")) {
+    counts[w] += 1;
+}
+print(show(counts));
+let lines: Map<int, string>;
+lines[2] += "b";
+lines[1] += "a";
+lines[2] += "c";
+print(`${lines[1] ?? "?"} ${lines[2] ?? "?"} ${lines[3] ?? "none"} ${lines.keys().length}`);
+let totals: Map<string, float>;
+totals["x"] += 1.5;
+totals["x"] += 2;
+totals["y"] -= 0.25;
+print(`${totals["x"] ?? 0.0} ${totals["y"] ?? 0.0}`);
+
+// The same keys and values, in any order, are equal.
+let one: Map<string, int>;
+one["a"] = 1;
+one["b"] = 2;
+let two: Map<string, int>;
+two["b"] = 2;
+two["a"] = 1;
+let three = two;
+three["a"] = 3;
+print(`${one == two} ${one != three} ${one == ages}`);
+
+// Lists, records and maps inside maps, and maps inside them.
+let groups: Map<string, string[]>;
+groups["pets"] = ["cat"];
+let pets = groups["pets"] ?? [];
+groups["pets"] = [...pets, "dog"];
+print(`${(groups["pets"] ?? []).join(",")} ${(groups["birds"] ?? []).length}`);
+type Scope = { name: string; names: Map<string, int>; };
+let scope: Scope = { name: "main", names: counts };
+scope.names["new"] = 1;
+scope.names["the"] += 10;
+print(`${scope.name} ${show(scope.names)} / ${show(counts)}`);
+let stack: Map<string, int>[] = [ages, counts];
+stack[1]["and"] = 0;
+print(`${show(stack[1])} ${stack.length}`);
+let table: Map<string, Map<string, int>>;
+let inner = table["x"] ?? one;
+inner["c"] = 3;
+table["x"] = inner;
+print(`${show(table["x"] ?? two)} ${show(one)} ${table.size}`);
+
+// A symbol table, in functions: maps in and out.
+function define(names: Map<string, int>, name: string, place: int): Map<string, int> {
+    names[name] = place;
+    return names;
+}
+let symbols: Map<string, int>;
+symbols = define(symbols, "main", 0);
+symbols = define(symbols, "print", 16);
+let older = symbols;
+symbols = define(symbols, "exit", 32);
+print(`${show(older)} / ${show(symbols)}`);
+
+// Keys that are a choice of texts.
+type Mode = "text" | "desktop";
+let uses: Map<Mode, int>;
+uses["desktop"] += 2;
+uses["text"] += 1;
+print(`${uses.keys().join(",")} ${uses["desktop"] ?? 0}`);
+
+// A hundred thousand int keys, and 5,000 string keys counted 100,000 times.
+let squares: Map<int, int>;
+for (let i = 0; i < 100000; i++) {
+    squares[i * 7] = i * i;
+}
+let sum = 0;
+for (let i = 0; i < 100000; i += 3) {
+    sum += squares[i * 7] ?? 0;
+}
+print(`${squares.size} ${sum} ${squares[7] ?? -1} ${squares[8] ?? -1}`);
+let seen: Map<string, int>;
+for (let i = 0; i < 100000; i++) {
+    seen[`w${(i * 37) % 5000}`] += 1;
+}
+let keys = seen.keys();
+print(`${seen.size} ${keys[0]} ${keys[4999]} ${seen["w123"] ?? 0}`);
+
+// Leak loop: 300,000 rounds, each making a map of four 1 KB strings,
+// taking one out, and reading its keys and values.
+let read = 0;
+for (let round = 0; round < 300000; round++) {
+    let notes: Map<string, string>;
+    for (let i = 0; i < 4; i++) {
+        notes[`${i}`] = `${round}`.padEnd(1000, ".");
+    }
+    notes["1"] += "!";
+    let rest = notes.without("0");
+    read += rest.keys().length + rest.values().length;
+}
+print(`${read} keys and values read`);

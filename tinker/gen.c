@@ -108,6 +108,10 @@ struct gen {
     struct tk_node *fn;     /* the function or arrow being made; NULL for loose code */
     i64 self;               /* an arrow's frame place holding itself (x9 when called) */
     const struct tk_node *here;     /* the value or statement being made, for a stop's line */
+    /* v = f(v): the call whose inputs, by bit, are handed over from their
+     * variables rather than copied (`moves`, before assignment or return). */
+    const struct tk_node *move_call;
+    u32 move_inputs;
 
     /* Debugging (tk_gen_debug): the variables placed in the function being
      * made, and the program's globals, for their tables (runtime/debug.c);
@@ -278,13 +282,15 @@ static bool keepable(struct tk_type *t, int depth)
 {
     enum tk_type_kind k = kind(t);
     if (k == T_INT || k == T_FLOAT || k == T_BOOL || k == T_STRING || k == T_TEXT || k == T_FUNCTION ||
-        k == T_ERROR || k == T_BOXED || k == T_HANDLE)
+        k == T_ERROR || k == T_BOXED || k == T_HANDLE || k == T_BYTES)
         return true;
     if (depth >= 64)
         return false;
     struct tk_type *r = solid(t);
     if (k == T_LIST)
         return r->of && keepable(r->of, depth + 1);
+    if (k == T_MAP)
+        return r->key && r->of && keepable(r->key, depth + 1) && keepable(r->of, depth + 1);
     if (k != T_RECORD)
         return false;
     for (usize i = 0; i < r->field_count; i++)
@@ -300,15 +306,16 @@ static bool storable(struct gen *g, const struct tk_node *at, struct tk_type *t)
         return true;
     char buf[128];
     tk_type_name(t, buf, sizeof(buf));
-    later(g, at, "variables holding %s aren't made yet (so far: int, float, bool, string, functions, and lists and records of them)", buf);
+    later(g, at, "variables holding %s aren't made yet (so far: int, float, bool, string, bytes, functions, and lists, records and maps of them)", buf);
     return false;
 }
 
-/* A counted value (runtime.h): a string, a list, a record or a function. */
+/* A counted value (runtime.h): a string, a list, a record, a function,
+ * bytes, a map... */
 static bool counted(enum tk_type_kind k)
 {
     return k == T_STRING || k == T_TEXT || k == T_LIST || k == T_RECORD || k == T_FUNCTION || k == T_ERROR ||
-           k == T_BOXED || k == T_HANDLE;
+           k == T_BOXED || k == T_HANDLE || k == T_BYTES || k == T_MAP;
 }
 
 /* A function's outputs, from its type (named functions and arrows alike). */
@@ -388,6 +395,20 @@ struct shape {
 
 static void data_fixup(struct gen *g, usize at, const char *symbol, i64 addend);
 
+/* A shape of this kind with these parts, in the read-only data. */
+static struct shape made_shape(struct gen *g, i64 kind, const struct shape *parts, usize count)
+{
+    i64 head[2] = { kind, (i64)count };
+    usize at = add_data(g, head, sizeof(head), 8);
+    for (usize i = 0; i < count; i++) {
+        i64 zero = 0;
+        usize part = add_data(g, &zero, 8, 8);
+        if (parts[i].symbol)
+            data_fixup(g, part, parts[i].symbol, parts[i].addend);
+    }
+    return (struct shape){ DATA, (i64)at };
+}
+
 static struct shape shape_of(struct gen *g, struct tk_type *t)
 {
     enum tk_type_kind k = kind(t);
@@ -401,6 +422,15 @@ static struct shape shape_of(struct gen *g, struct tk_type *t)
         return (struct shape){ "tk_rt_shape_box", 0 };
     if (k == T_HANDLE)                                          /* a thing made in C, counted */
         return (struct shape){ "tk_rt_shape_handle", 0 };
+    if (k == T_BYTES)
+        return (struct shape){ "tk_rt_shape_bytes", 0 };
+    if (k == T_MAP) {
+        /* Its keys', its values', then a list of each, for keys() and values(). */
+        struct shape parts[4] = { shape_of(g, solid(t)->key), shape_of(g, solid(t)->of) };
+        parts[2] = made_shape(g, TK_SHAPE_LIST, parts, 1);
+        parts[3] = made_shape(g, TK_SHAPE_LIST, parts + 1, 1);
+        return made_shape(g, TK_SHAPE_MAP, parts, 4);
+    }
     if (k != T_LIST && k != T_RECORD)
         return (struct shape){ NULL, 0 };
     /* Its parts' shapes first, so each is laid out before it. */
@@ -408,15 +438,35 @@ static struct shape shape_of(struct gen *g, struct tk_type *t)
     struct shape parts[count ? count : 1];
     for (usize i = 0; i < count; i++)
         parts[i] = shape_of(g, k == T_LIST ? solid(t)->of : field_at(t, (i64)i)->type);
-    i64 head[2] = { k == T_LIST ? TK_SHAPE_LIST : TK_SHAPE_RECORD, (i64)count };
-    usize at = add_data(g, head, sizeof(head), 8);
-    for (usize i = 0; i < count; i++) {
-        i64 zero = 0;
-        usize part = add_data(g, &zero, 8, 8);
-        if (parts[i].symbol)
-            data_fixup(g, part, parts[i].symbol, parts[i].addend);
-    }
-    return (struct shape){ DATA, (i64)at };
+    return made_shape(g, k == T_LIST ? TK_SHAPE_LIST : TK_SHAPE_RECORD, parts, count);
+}
+
+/* Do values of types a and b have the same shape (as shape_of makes
+ * them)? Then a list of a's can become a list of b's as it is. Types that
+ * hold themselves, past a few levels, are taken as different, which is
+ * only slower. */
+static bool same_layout(struct tk_type *a, struct tk_type *b, int depth)
+{
+    if (a == b)
+        return true;
+    enum tk_type_kind ka = kind(a), kb = kind(b);
+    bool text_a = ka == T_STRING || ka == T_TEXT || ka == T_ERROR, text_b = kb == T_STRING || kb == T_TEXT || kb == T_ERROR;
+    if (text_a || text_b)
+        return text_a && text_b;
+    if (ka != kb || depth > 8)
+        return false;
+    if (ka == T_LIST)
+        return same_layout(solid(a)->of, solid(b)->of, depth + 1);
+    if (ka == T_MAP)
+        return same_layout(solid(a)->key, solid(b)->key, depth + 1) && same_layout(solid(a)->of, solid(b)->of, depth + 1);
+    if (ka != T_RECORD)
+        return true;
+    if (solid(a)->field_count != solid(b)->field_count)
+        return false;
+    for (usize i = 0; i < solid(a)->field_count; i++)
+        if (!same_layout(field_at(a, (i64)i)->type, field_at(b, (i64)i)->type, depth + 1))
+            return false;
+    return true;
 }
 
 /* Instructions the linker fills in */
@@ -956,19 +1006,17 @@ static void operate(struct gen *g, enum tk_tok op, const struct tk_node *at)
             return;
         }
     }
+    op = tk_plain_op(op);
     switch (op) {
     case TK_PLUS:
-    case TK_PLUS_EQ:
         a64_adds(a, A64_X0, A64_X0, A64_X1);
         a64_b_cond(a, A64_VS, stop_label(g, at, TK_STOP_OVERFLOW));
         break;
     case TK_MINUS:
-    case TK_MINUS_EQ:
         a64_subs(a, A64_X0, A64_X0, A64_X1);
         a64_b_cond(a, A64_VS, stop_label(g, at, TK_STOP_OVERFLOW));
         break;
     case TK_STAR:
-    case TK_STAR_EQ:
         /* The full answer is 128 bits: it fits if the top half is just
          * the bottom half's sign, repeated. */
         a64_smulh(a, A64_X2, A64_X0, A64_X1);
@@ -979,10 +1027,35 @@ static void operate(struct gen *g, enum tk_tok op, const struct tk_node *at)
         a64_b_cond(a, A64_NE, stop_label(g, at, TK_STOP_OVERFLOW));
         break;
     case TK_PERCENT:
-    case TK_PERCENT_EQ:
         a64_cbz(a, A64_X1, stop_label(g, at, TK_STOP_DIVIDE_BY_ZERO));
         a64_sdiv(a, A64_X2, A64_X0, A64_X1);
         a64_msub(a, A64_X0, A64_X2, A64_X1, A64_X0);
+        break;
+    /* Bits never overflow: what goes past the top is dropped. */
+    case TK_AMP:
+        a64_and(a, A64_X0, A64_X0, A64_X1);
+        break;
+    case TK_BAR:
+        a64_orr(a, A64_X0, A64_X0, A64_X1);
+        break;
+    case TK_CARET:
+        a64_eor(a, A64_X0, A64_X0, A64_X1);
+        break;
+    case TK_SHL:
+    case TK_SHR:
+    case TK_USHR:
+        /* 0 to 63 places. A number written out was checked by the checker;
+         * any other is checked here (below 0 is a big number, unsigned). */
+        if (!at->b || at->b->kind != N_INT) {
+            a64_cmp_imm(a, A64_X1, 63);
+            a64_b_cond(a, A64_HI, stop_label(g, at, TK_STOP_SHIFT));
+        }
+        if (op == TK_SHL)
+            a64_lsl(a, A64_X0, A64_X0, A64_X1);
+        else if (op == TK_SHR)
+            a64_asr(a, A64_X0, A64_X0, A64_X1);
+        else
+            a64_lsr(a, A64_X0, A64_X0, A64_X1);
         break;
     default:
         later(g, at, "%s isn't made yet", tk_tok_name(op));
@@ -1113,6 +1186,7 @@ static void binary(struct gen *g, struct tk_node *n)
     bool decimal = is_number(ka) && is_number(kb) && !whole;    /* a float on either side, or / */
     bool text = is_text(ka) && is_text(kb);
     bool lists = ((ka == T_LIST && kb == T_LIST) || (ka == T_RECORD && kb == T_RECORD) ||
+                  (ka == T_BYTES && kb == T_BYTES) || (ka == T_MAP && kb == T_MAP) ||
                   (ka == T_HANDLE && kb == T_HANDLE)) &&      /* the same window: the same one */
                  (n->op == TK_EQ || n->op == TK_NE);
     if (lists) {                                /* item by item; the runtime takes both */
@@ -1165,6 +1239,8 @@ static void to_text(struct gen *g, enum tk_type_kind k, const struct tk_node *at
         call_c(g, at, "tk_rt_string_float");
     } else if (k == T_ERROR) {
         call_c(g, at, "tk_rt_string_error");    /* its words, or "none" */
+    } else if (k == T_BYTES) {
+        call_c(g, at, "tk_rt_text_bytes");      /* string(b): bad bytes as U+FFFD */
     } else if (!is_text(k)) {
         later(g, at, "this conversion isn't made yet");
     }
@@ -1199,26 +1275,57 @@ static void load_shape(struct gen *g, int reg, struct shape sh)
         a64_mov_imm(&g->a, reg, 0);
 }
 
-/* s.length, s.bytes, s[i], list.length and list[i]: the runtime takes
- * the string's or list's reference. */
+/* m[k] into x0: its value, or none (0) if k isn't there. An int, float or
+ * bool that may be none goes into a box, as everywhere (T_BOXED). */
+static void map_get(struct gen *g, struct tk_node *n)
+{
+    struct a64 *a = &g->a;
+    struct tk_type *of = solid(n->a->type)->of;
+    value(g, n->a);
+    push(g, A64_X0);
+    value(g, n->b);
+    a64_mov(a, A64_X1, A64_X0);
+    pop(g, A64_X0);
+    call_c(g, n, "tk_rt_map_get");              /* the value, and whether it was there */
+    if (kind(n->type) == T_BOXED && kind(of) != T_BOXED) {
+        int none = a64_label(a), done = a64_label(a);
+        a64_cbz(a, A64_X1, none);
+        wrap(g, A64_X0, of);
+        a64_b(a, done);
+        a64_place(a, none);
+        a64_mov_imm(a, A64_X0, 0);
+        a64_place(a, done);
+    }
+}
+
+/* s.length, s.bytes, s[i], list.length, list[i], b.length, b[i], m.size
+ * and m[k]: the runtime takes the string's, list's, bytes' or map's
+ * reference. */
 static void part(struct gen *g, struct tk_node *n)
 {
-    bool list = kind_of(n->a) == T_LIST;
+    enum tk_type_kind k = kind_of(n->a);
+    if (n->kind == N_INDEX && k == T_MAP) {
+        map_get(g, n);
+        return;
+    }
     value(g, n->a);
     if (n->kind == N_INDEX) {
         push(g, A64_X0);
         value(g, n->b);
         a64_mov(&g->a, A64_X1, A64_X0);
         pop(g, A64_X0);
-        call_c(g, n, list ? "tk_rt_list_get" : "tk_rt_char_at");
+        call_c(g, n, k == T_LIST ? "tk_rt_list_get" : k == T_BYTES ? "tk_rt_bytes_get" : "tk_rt_char_at");
         return;
     }
-    static const struct { bool list; const char *field, *helper; } fields[] = {
-        { false, "length", "tk_rt_length" }, { false, "bytes", "tk_rt_bytes" },
-        { true, "length", "tk_rt_list_length" },
+    static const struct { enum tk_type_kind kind; const char *field, *helper; } fields[] = {
+        { T_STRING, "length", "tk_rt_length" }, { T_STRING, "bytes", "tk_rt_bytes" },
+        { T_LIST, "length", "tk_rt_list_length" }, { T_BYTES, "length", "tk_rt_bytes_length" },
+        { T_MAP, "size", "tk_rt_map_size" },
     };
+    if (k == T_TEXT)
+        k = T_STRING;
     for (usize i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
-        if (fields[i].list == list && named(n, fields[i].field)) {
+        if (fields[i].kind == k && named(n, fields[i].field)) {
             call_c(g, n, fields[i].helper);
             return;
         }
@@ -1226,18 +1333,51 @@ static void part(struct gen *g, struct tk_node *n)
     later(g, n, "this isn't made yet");
 }
 
+static bool grows_from(const struct tk_node *spread, struct tk_type *t);
+static void list_from(struct gen *g, struct tk_type *t, struct tk_node **items, usize count,
+                      const struct tk_node *taking);
+
 /* A new list of type t from these values (and ...lists) into x0. Each
- * int going where a float is kept becomes a decimal. */
-static void list_of(struct gen *g, const struct tk_node *at, struct tk_type *t, struct tk_node **items, usize count)
+ * int going where a float is kept becomes a decimal. `taking`, or NULL:
+ * the variable being set to this list, for v = [...v, x]. */
+/* The runtime's functions for building a list, or bytes (lists.c, bytes.c). */
+struct builder {
+    const char *add, *concat, *take;
+};
+
+static struct builder builder(struct tk_type *t)
+{
+    if (kind(t) == T_BYTES)
+        return (struct builder){ "tk_rt_bytes_add", "tk_rt_bytes_concat", "tk_rt_bytes_take" };
+    return (struct builder){ "tk_rt_list_add", "tk_rt_list_concat", "tk_rt_list_take" };
+}
+
+/* A new list (or bytes) of type t from these values (and ...lists) into
+ * x0. Each int going where a float is kept becomes a decimal; each byte is
+ * checked by the runtime. `taking`, or NULL: the variable being set to
+ * this list, for v = [...v, x]. */
+static void list_of(struct gen *g, const struct tk_node *at, struct tk_type *t, struct tk_node **items, usize count,
+                    const struct tk_node *taking)
 {
     struct a64 *a = &g->a;
-    struct tk_type *of = solid(t)->of;
+    bool raw = kind(t) == T_BYTES;
+    struct tk_type *of = raw ? NULL : solid(t)->of;
+    struct builder b = builder(t);
+    if (count && grows_from(items[0], t)) {
+        list_from(g, t, items, count, taking);
+        return;
+    }
     bool spreads = false;
     for (usize i = 0; i < count; i++)
         spreads |= items[i]->kind == N_SPREAD;
-    load_shape(g, A64_X0, shape_of(g, t));
-    a64_mov_imm(a, A64_X1, spreads ? 0 : count);
-    call_c(g, at, "tk_rt_list_new");
+    if (raw) {
+        a64_mov_imm(a, A64_X0, spreads ? 0 : count);
+        call_c(g, at, "tk_rt_bytes_new");
+    } else {
+        load_shape(g, A64_X0, shape_of(g, t));
+        a64_mov_imm(a, A64_X1, spreads ? 0 : count);
+        call_c(g, at, "tk_rt_list_new");
+    }
     push(g, A64_X0);
     for (usize i = 0; i < count; i++) {
         struct tk_node *item = items[i];
@@ -1250,14 +1390,99 @@ static void list_of(struct gen *g, const struct tk_node *at, struct tk_type *t, 
         if (spreads) {
             a64_mov(a, A64_X1, A64_X0);
             pop(g, A64_X0);
-            call_c(g, item, item->kind == N_SPREAD ? "tk_rt_list_concat" : "tk_rt_list_add");
+            call_c(g, item, item->kind == N_SPREAD ? b.concat : b.add);
             push(g, A64_X0);
+        } else if (raw) {                       /* checked: 0 to 255 */
+            a64_mov(a, A64_X2, A64_X0);
+            a64_mov_imm(a, A64_X1, i);
+            a64_ldr(a, A64_X0, A64_SP, 0);
+            call_c(g, item, "tk_rt_bytes_put");
         } else {
             a64_ldr(a, A64_X1, A64_SP, 0);
             a64_str(a, A64_X0, A64_X1, TK_LIST_ITEMS + (i64)i * 8);
         }
     }
     pop(g, A64_X0);
+}
+
+/* Can [...a, x] grow a itself? Only if a's items are laid out as the
+ * new list's are; bytes always are. */
+static bool grows_from(const struct tk_node *spread, struct tk_type *t)
+{
+    if (spread->kind != N_SPREAD || !spread->a)
+        return false;
+    if (kind(t) == T_BYTES)
+        return kind_of(spread->a) == T_BYTES;
+    return kind_of(spread->a) == T_LIST && same_layout(spread->a->type, t, 0);
+}
+
+/* [...a, x, ...b] into x0, starting from a itself rather than an empty
+ * list: one held only here grows where it is (lists.c, `longer`), and a
+ * shared one is copied first, as any change to a list is. Every value is
+ * worked out first, in order, and kept on the stack; then, for
+ * v = [...v, x], v lets go of its list if nobody else holds it
+ * (tk_rt_list_take), and the rest are added. So v = [...v, x] adds one
+ * item without copying the list. */
+static void list_values(struct gen *g, struct tk_type *t, struct tk_node **items, usize count);
+static void list_finish(struct gen *g, struct tk_type *t, struct tk_node **items, usize count,
+                        const struct tk_node *taking, bool place_on_top);
+
+static void list_from(struct gen *g, struct tk_type *t, struct tk_node **items, usize count,
+                      const struct tk_node *taking)
+{
+    list_values(g, t, items, count);
+    list_finish(g, t, items, count, taking, false);
+}
+
+/* The first half: a's list, then each value after it, pushed in order. */
+static void list_values(struct gen *g, struct tk_type *t, struct tk_node **items, usize count)
+{
+    struct tk_type *of = kind(t) == T_BYTES ? NULL : solid(t)->of;
+    value(g, items[0]->a);
+    push(g, A64_X0);
+    for (usize i = 1; i < count; i++) {
+        struct tk_node *item = items[i];
+        if (item->kind == N_SPREAD) {
+            value(g, item->a);
+        } else {
+            value(g, item);
+            fit(g, A64_X0, kind_of(item), of);
+        }
+        push(g, A64_X0);
+    }
+}
+
+/* The second half: the place being set lets go of the list if nobody
+ * else holds it, and the rest are added, giving the list in x0. The place
+ * is `taking`'s, or with place_on_top, an address pushed after the
+ * values, which ends in x1. */
+static void list_finish(struct gen *g, struct tk_type *t, struct tk_node **items, usize count,
+                        const struct tk_node *taking, bool place_on_top)
+{
+    struct a64 *a = &g->a;
+    struct builder b = builder(t);
+    usize rest = count - 1;
+    i64 top = place_on_top ? 16 : 0;
+    i64 base = top + (i64)rest * 16;            /* where the list is kept, on the stack */
+    if (taking || place_on_top) {
+        a64_ldr(a, A64_X0, A64_SP, base);
+        if (taking)
+            value_place(g, A64_X1, taking);
+        else
+            a64_ldr(a, A64_X1, A64_SP, 0);
+        call_c(g, items[0], b.take);
+        a64_str(a, A64_X0, A64_SP, base);
+    }
+    for (usize i = 1; i < count; i++) {
+        a64_ldr(a, A64_X0, A64_SP, base);
+        a64_ldr(a, A64_X1, A64_SP, top + (i64)(rest - i) * 16);
+        call_c(g, items[i], items[i]->kind == N_SPREAD ? b.concat : b.add);
+        a64_str(a, A64_X0, A64_SP, base);
+    }
+    a64_ldr(a, A64_X0, A64_SP, base);
+    if (place_on_top)
+        a64_ldr(a, A64_X1, A64_SP, 0);
+    move_sp(a, A64_SP, A64_SP, base + 16);
 }
 
 /* A record of type t into x0: { name: value, ...other }, in order, so a
@@ -1299,13 +1524,20 @@ static void record_of(struct gen *g, struct tk_node *n, struct tk_type *t)
     pop(g, A64_X0);
 }
 
-/* The empty value of type t into x0: 0, false, 0.0, "", [], or a record of those. */
+/* The empty value of type t into x0: 0, false, 0.0, "", [], empty bytes or
+ * map, or a record of those. */
 static void empty(struct gen *g, const struct tk_node *at, struct tk_type *t)
 {
     struct a64 *a = &g->a;
     enum tk_type_kind k = kind(t);
     if (may_be_none(t)) {
         a64_mov_imm(a, A64_X0, 0);              /* none */
+    } else if (k == T_BYTES) {
+        a64_mov_imm(a, A64_X0, 0);
+        call_c(g, at, "tk_rt_bytes_new");
+    } else if (k == T_MAP) {
+        load_shape(g, A64_X0, shape_of(g, t));
+        call_c(g, at, "tk_rt_map_new");
     } else if (k == T_LIST) {
         load_shape(g, A64_X0, shape_of(g, t));
         a64_mov_imm(a, A64_X1, 0);
@@ -1362,7 +1594,7 @@ static void list_call(struct gen *g, struct tk_node *n)
     struct a64 *a = &g->a;
     struct tk_node *f = n->a;
     struct tk_type *of = solid(f->a->type)->of;
-    const struct tk_method *m = tk_method_find(true, f->text, f->len);
+    const struct tk_method *m = tk_method_find(TK_ON_LIST, f->text, f->len);
     if (m) {
         method_call(g, n, m);
         return;
@@ -1404,7 +1636,7 @@ static void list_call(struct gen *g, struct tk_node *n)
     push(g, A64_X0);
     value(g, n->items[1]);
     push(g, A64_X0);
-    list_of(g, n, f->a->type, n->items + 2, n->count - 2);
+    list_of(g, n, f->a->type, n->items + 2, n->count - 2, NULL);
     a64_mov(a, A64_X3, A64_X0);
     pop(g, A64_X2);
     pop(g, A64_X1);
@@ -1453,9 +1685,10 @@ static void call(struct gen *g, struct tk_node *n)
             list_call(g, n);
         return;
     }
-    if (f && f->kind == N_MEMBER && is_text(kind_of(f))) {
+    if (f && f->kind == N_MEMBER && (is_text(kind_of(f)) || kind_of(f) == T_BYTES || kind_of(f) == T_MAP)) {
+        enum tk_method_on on = kind_of(f) == T_BYTES ? TK_ON_BYTES : kind_of(f) == T_MAP ? TK_ON_MAP : TK_ON_STRING;
         if (storable(g, n, n->type))
-            method_call(g, n, tk_method_find(false, f->text, f->len));
+            method_call(g, n, tk_method_find(on, f->text, f->len));
         return;
     }
     if (kind_of(f) == T_FUNCTION && !(fn && fn->kind == N_FUNCTION)) {
@@ -1487,6 +1720,8 @@ static void call(struct gen *g, struct tk_node *n)
             call_c(g, n, kind_at(n, 0) == T_INT ? "tk_rt_int_text" : "tk_rt_float_text");
         } else if (to == T_ERROR && is_text(from)) {
             /* error("Not found"): an error is its words */
+        } else if (to == T_BYTES && is_text(from)) {
+            call_c(g, n, "tk_rt_bytes_text");   /* bytes("text"): its UTF-8 */
         } else if (to != from) {
             later(g, n, "this conversion isn't made yet");
         }
@@ -1496,9 +1731,20 @@ static void call(struct gen *g, struct tk_node *n)
         later(g, n, "calls with more than %d values aren't made yet", MAX_REGISTERS);
         return;
     }
+    u32 moved = n == g->move_call ? g->move_inputs : 0;
+    if (moved)
+        g->move_call = NULL;
     for (usize i = 0; i < n->count; i++) {
         enum tk_type_kind k = kind_of(n->items[i]);
-        value(g, n->items[i]);
+        if (i < 32 && moved >> i & 1) {
+            /* v = f(v): v's reference is handed over and v left empty, so
+             * f holds v's value only once and can change it in place. */
+            value_place(g, A64_X17, n->items[i]->decl);
+            a64_ldr(a, A64_X0, A64_X17, 0);
+            a64_str(a, A64_XZR, A64_X17, 0);
+        } else {
+            value(g, n->items[i]);
+        }
         if (kind(fn->items[i]->type) == T_PRINTABLE)
             to_text(g, k, n->items[i]);         /* handed over as its text */
         fit(g, A64_X0, k, fn->items[i]->type);
@@ -1683,6 +1929,9 @@ static void value(struct gen *g, struct tk_node *n)
             value(g, n->a);
             a64_cmp_imm(a, A64_X0, 0);
             a64_cset(a, A64_X0, A64_EQ);
+        } else if (n->op == TK_TILDE) {
+            value(g, n->a);
+            a64_mvn(a, A64_X0, A64_X0);
         } else if (n->op == TK_MINUS && kind_of(n->a) == T_FLOAT) {
             value(g, n->a);
             a64_fmov_from_x(a, 0, A64_X0);
@@ -1706,7 +1955,7 @@ static void value(struct gen *g, struct tk_node *n)
         break;
     case N_INDEX:
     case N_MEMBER:
-        if (is_text(kind_of(n->a)) || kind_of(n->a) == T_LIST) {
+        if (is_text(kind_of(n->a)) || kind_of(n->a) == T_LIST || kind_of(n->a) == T_BYTES || kind_of(n->a) == T_MAP) {
             part(g, n);
             break;
         }
@@ -1726,7 +1975,7 @@ static void value(struct gen *g, struct tk_node *n)
         break;
     case N_LIST:
         if (storable(g, n, n->type))
-            list_of(g, n, n->type, n->items, n->count);
+            list_of(g, n, n->type, n->items, n->count, NULL);
         break;
     case N_RECORD:
         if (storable(g, n, n->type))
@@ -1776,6 +2025,93 @@ static void declaration(struct gen *g, struct tk_node *n)
     }
 }
 
+/* A variable kept in the frame of the function being made: not a global,
+ * nor in a box an arrow shares. So nothing else can read or change it
+ * while a value is worked out (setting is a statement, never a value). */
+static bool plain_local(const struct gen *g, const struct tk_node *var)
+{
+    return var && var->kind == N_VAR && !var->global && !var->boxed && var->owner == g->fn;
+}
+
+/* How many times n names var, anywhere inside it. */
+static usize uses(const struct tk_node *n, const struct tk_node *var)
+{
+    if (!n)
+        return 0;
+    usize c = n->kind == N_NAME && n->decl == var;
+    c += uses(n->a, var) + uses(n->b, var) + uses(n->c, var) + uses(n->d, var);
+    for (usize i = 0; i < n->count; i++)
+        c += uses(n->items[i], var);
+    for (usize i = 0; i < n->more_count; i++)
+        c += uses(n->more[i], var);
+    return c;
+}
+
+/* v = f(v), v, x = f(v), and either with try: when v is a plain local
+ * holding a counted value, f is a Tinker function of the program's own,
+ * and v is named only once on the right, as one of f's inputs, v hands
+ * its value over rather than sharing it (a copy that f would copy again
+ * to change it). v is set again straight after, and nothing can read it
+ * before: f can't see it, and on an error try leaves the function. So a
+ * function handed its state and giving it back changes it in place.
+ * `b` is the value worked out; `vars` the variables set from it, or NULL
+ * for return f(v), where every variable is given up straight after, so
+ * any plain local may hand its value over. */
+static void moves(struct gen *g, struct tk_node *b, struct tk_node *const *vars, usize var_count)
+{
+    struct tk_node *call = b;
+    if (call && call->kind == N_TRY)
+        call = call->a;
+    if (!call || call->kind != N_CALL || !call->a || call->a->kind != N_NAME)
+        return;
+    struct tk_node *fn = call->a->decl;
+    if (!fn || fn->kind != N_FUNCTION || fn->external || fn->count != call->count)
+        return;
+    u32 inputs = 0;
+    for (usize i = 0; i < call->count && i < 32; i++) {
+        struct tk_node *in = call->items[i];
+        if (!in || in->kind != N_NAME || !plain_local(g, in->decl))
+            continue;
+        enum tk_type_kind k = kind(in->decl->type);
+        if (!counted(k) || k == T_BOXED || kind_of(in) != k || kind(fn->items[i]->type) != k)
+            continue;
+        bool target = !vars;
+        for (usize v = 0; vars && v < var_count; v++)
+            target |= vars[v] == in->decl;
+        if (target && uses(b, in->decl) == 1)
+            inputs |= 1u << i;
+    }
+    if (inputs) {
+        g->move_call = call;
+        g->move_inputs = inputs;
+    }
+}
+
+/* Are a and b the same place, p.items[i] and p.items[i], with each index
+ * an int written out or a plain local, so nothing worked out on the right
+ * of the = can move it? */
+static bool same_place(const struct gen *g, const struct tk_node *a, const struct tk_node *b)
+{
+    if (!a || !b || a->kind != b->kind)
+        return false;
+    switch (a->kind) {
+    case N_NAME:
+        return a->decl && a->decl == b->decl && plain_local(g, a->decl);
+    case N_MEMBER:
+        return a->op != TK_MAYBE_DOT && b->op != TK_MAYBE_DOT && a->len == b->len &&
+               memcmp(a->text, b->text, a->len) == 0 && same_place(g, a->a, b->a);
+    case N_INDEX:
+        if (!a->b || !b->b || a->b->kind != b->b->kind)
+            return false;
+        if (a->b->kind == N_INT ? a->b->value != b->b->value
+                                : a->b->kind != N_NAME || !same_place(g, a->b, b->b))
+            return false;
+        return same_place(g, a->a, b->a);
+    default:
+        return false;
+    }
+}
+
 /* Setting inside a value: list[i] = x, p.lives += 1, team[1].lives = 2.
  * From the variable's place, each step asks the runtime where the next
  * item or field is kept, making each value on the way one held only
@@ -1795,16 +2131,35 @@ static void set_inside(struct gen *g, struct tk_node *n, struct tk_node *t)
         later(g, t, "only something inside a variable can be set");
         return;
     }
+    /* Bytes and maps only as the last step: b[i] = x, m[k] += 1. */
     for (usize i = 0; i < count; i++) {
         enum tk_type_kind k = kind_of(steps[i]->a);
-        if (k != (steps[i]->kind == N_INDEX ? T_LIST : T_RECORD) || !storable(g, steps[i]->a, steps[i]->a->type)) {
+        bool ok = steps[i]->kind == N_INDEX ? k == T_LIST || ((k == T_BYTES || k == T_MAP) && i == 0) : k == T_RECORD;
+        if (!ok || !storable(g, steps[i]->a, steps[i]->a->type)) {
             later(g, steps[i], "setting this isn't made yet");
             return;
         }
     }
-    value(g, n->b);                             /* the value, then each list index, outermost first */
-    fit(g, A64_X0, kind_of(n->b), t->type);
-    push(g, A64_X0);
+    enum tk_type_kind last = kind_of(steps[0]->a);
+    /* p.items = [...p.items, x], the place a plain local's with each index
+     * written out or a plain local: the place lets go of its list once
+     * it's found, as v = [...v, x] does, so the list grows in place. */
+    struct tk_node *b = n->b;
+    bool grows = n->op == TK_ASSIGN && b && b->kind == N_LIST && b->count && b->type &&
+                 (kind(t->type) == T_LIST || kind(t->type) == T_BYTES) && grows_from(b->items[0], b->type) &&
+                 same_place(g, b->items[0]->a, t);
+    for (usize i = 0; grows && i < count; i++)
+        grows = kind_of(steps[i]->a) == T_LIST || kind_of(steps[i]->a) == T_RECORD;
+    if (grows) {
+        g->here = b;
+        if (!storable(g, b, b->type))
+            return;
+        list_values(g, b->type, b->items, b->count);
+    } else {
+        value(g, n->b);                         /* the value, then each list index, outermost first */
+        fit(g, A64_X0, kind_of(n->b), t->type);
+        push(g, A64_X0);
+    }
     for (usize i = count; i-- > 0;) {
         if (steps[i]->kind == N_INDEX) {
             value(g, steps[i]->b);
@@ -1819,17 +2174,52 @@ static void set_inside(struct gen *g, struct tk_node *n, struct tk_node *t)
     usize index = 0;
     for (usize i = count; i-- > 0;) {
         struct tk_node *s = steps[i];
-        if (s->kind == N_INDEX) {
+        if (s->kind == N_INDEX && i == 0 && last == T_MAP) {
+            /* m[k]: the key's place, added if it isn't there, holding
+             * the empty value for +=, as k wasn't there (Paul's choice). */
+            push(g, A64_X0);
+            if (n->op == TK_ASSIGN)
+                a64_mov_imm(a, A64_X0, 0);
+            else
+                empty(g, n, t->type);
+            a64_mov(a, A64_X2, A64_X0);
+            pop(g, A64_X0);
             a64_ldr(a, A64_X1, A64_SP, (i64)(indexes - 1 - index++) * 16);
-            call_c(g, s, "tk_rt_list_slot");
+            call_c(g, s, "tk_rt_map_slot");     /* takes the key's reference */
+        } else if (s->kind == N_INDEX) {
+            a64_ldr(a, A64_X1, A64_SP, (i64)(indexes - 1 - index++) * 16);
+            call_c(g, s, last == T_BYTES && i == 0 ? "tk_rt_bytes_slot" : "tk_rt_list_slot");
         } else {
             a64_mov_imm(a, A64_X1, (u64)field_place(s->a->type, s->text, s->len));
             call_c(g, s, "tk_rt_record_slot");
         }
     }
     move_sp(a, A64_SP, A64_SP, (i64)indexes * 16);
+    if (grows) {
+        push(g, A64_X0);                        /* the place, over the list's values */
+        list_finish(g, b->type, b->items, b->count, NULL, true);
+        a64_ldr(a, A64_X2, A64_X1, 0);          /* empty if it let go; else its old list */
+        a64_str(a, A64_X0, A64_X1, 0);
+        a64_mov(a, A64_X0, A64_X2);
+        call_c(g, n, "tk_rt_release");
+        return;
+    }
     pop(g, A64_X1);                             /* the value; x0 is where it goes */
     enum tk_type_kind k = kind(t->type);
+    if (last == T_BYTES && steps[0]->kind == N_INDEX) {     /* one byte, checked: 0 to 255 */
+        int bad = stop_label(g, n, TK_STOP_NOT_A_BYTE);
+        if (n->op != TK_ASSIGN) {
+            push(g, A64_X0);
+            a64_ldrb(a, A64_X0, A64_X0, 0);     /* the old byte, handed to the sum */
+            operate(g, n->op, n);
+            a64_mov(a, A64_X1, A64_X0);
+            pop(g, A64_X0);
+        }
+        a64_cmp_imm(a, A64_X1, 255);
+        a64_b_cond(a, A64_HI, bad);             /* below 0 is a big number, unsigned */
+        a64_strb(a, A64_X1, A64_X0, 0);
+        return;
+    }
     if (n->op == TK_ASSIGN) {
         a64_ldr(a, A64_X2, A64_X0, 0);
         a64_str(a, A64_X1, A64_X0, 0);
@@ -1877,7 +2267,18 @@ static void assignment(struct gen *g, struct tk_node *n)
     for (usize i = 0; i < n->count; i++)
         vars[i] = n->items[i]->decl;
     if (n->op == TK_ASSIGN) {
-        value(g, n->b);
+        struct tk_node *b = n->b;
+        if (n->count == 1 && b && b->kind == N_LIST && b->count && b->items[0]->kind == N_SPREAD &&
+            b->items[0]->a && b->items[0]->a->kind == N_NAME && b->items[0]->a->decl == vars[0] &&
+            (kind(vars[0]->type) == T_LIST || kind(vars[0]->type) == T_BYTES)) {
+            g->here = b;                        /* v = [...v, x]: grows v's own list */
+            if (storable(g, b, b->type))
+                list_of(g, b, b->type, b->items, b->count, vars[0]);
+        } else {
+            moves(g, b, vars, n->count);
+            value(g, b);
+            g->move_call = NULL;
+        }
         for (usize i = 0; i < n->count; i++)
             fit(g, (int)i, kind_at(n->b, i), vars[i]->type);     /* its own type, not one narrowed */
     } else {
@@ -1906,7 +2307,9 @@ static void return_statement(struct gen *g, struct tk_node *n)
 {
     struct tk_node *fn = g->fn;
     if (n->count == 1) {
+        moves(g, n->items[0], NULL, 0);         /* return f(v): v hands its value over */
         value(g, n->items[0]);
+        g->move_call = NULL;
         for (usize i = 0; i < output_count(fn); i++)
             fit(g, (int)i, kind_at(n->items[0], i), output_type(fn, i));
     } else {
@@ -1995,7 +2398,8 @@ static void for_of(struct gen *g, struct tk_node *n)
 {
     struct a64 *a = &g->a;
     struct tk_node *item = n->decl;
-    if (kind_of(n->a) != T_LIST || !item || !storable(g, n, n->a->type))
+    bool raw = kind_of(n->a) == T_BYTES;        /* one byte an item */
+    if ((kind_of(n->a) != T_LIST && !raw) || !item || !storable(g, n, n->a->type))
         return;
     bool was = g->top;
     g->top = false;                             /* its variable belongs to the loop */
@@ -2011,13 +2415,18 @@ static void for_of(struct gen *g, struct tk_node *n)
     a64_place(a, top);
     a64_ldr(a, A64_X0, A64_FP, kept);
     a64_ldr(a, A64_X1, A64_FP, at);
-    a64_ldr(a, A64_X2, A64_X0, TK_LIST_LEN);
+    a64_ldr(a, A64_X2, A64_X0, raw ? TK_BYTES_LEN : TK_LIST_LEN);
     a64_cmp(a, A64_X1, A64_X2);
     a64_b_cond(a, A64_GE, end);
-    a64_mov_imm(a, A64_X2, 3);
-    a64_lsl(a, A64_X1, A64_X1, A64_X2);         /* 8 bytes an item */
-    a64_add(a, A64_X0, A64_X0, A64_X1);
-    a64_ldr(a, A64_X0, A64_X0, TK_LIST_ITEMS);
+    if (raw) {
+        a64_add(a, A64_X0, A64_X0, A64_X1);
+        a64_ldrb(a, A64_X0, A64_X0, TK_BYTES_ITEMS);
+    } else {
+        a64_mov_imm(a, A64_X2, 3);
+        a64_lsl(a, A64_X1, A64_X1, A64_X2);     /* 8 bytes an item */
+        a64_add(a, A64_X0, A64_X0, A64_X1);
+        a64_ldr(a, A64_X0, A64_X0, TK_LIST_ITEMS);
+    }
     if (holds_counted(item))
         retain(g, A64_X0);
     store_vars(g, n, 1, &item, true);

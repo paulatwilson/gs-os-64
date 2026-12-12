@@ -1,0 +1,329 @@
+// Reading values (tinker/parse.c, written again in Tinker): numbers,
+// strings and templates, names, lists, records and arrows. Operators are
+// in reader/operators, read with Pratt parsing. Values, types and
+// statements call each other (an arrow holds statements, which hold
+// values), so these files import each other.
+//
+// Each takes the reader's state and gives it back, with the node it read
+// (0 if there was a mistake before anything could be made).
+
+import { Tok, lexNext } from "reader/tokens";
+import {
+    Parser, at, advance, accept, node, failExpected, expect, takeName, textPiece, parseInt
+} from "reader/state";
+import { tokenWritten, parseValue } from "reader/operators";
+import { parseType } from "reader/types";
+import { parseBlock } from "reader/statements";
+
+// How strongly an operator holds, JavaScript's order, weakest first; 0
+// for one that isn't a binary operator.
+export function binaryStrength(k: Tok): int {
+    switch (k) {
+        case "??": { return 1; }
+        case "||": { return 2; }
+        case "&&": { return 3; }
+        case "|": { return 4; }
+        case "^": { return 5; }
+        case "&": { return 6; }
+        case "==", "!=": { return 7; }
+        case "<", "<=", ">", ">=": { return 8; }
+        case "<<", ">>", ">>>": { return 9; }
+        case "+", "-": { return 10; }
+        case "*", "/", "%": { return 11; }
+    }
+    return 0;
+}
+
+export function startsValue(k: Tok): bool {
+    switch (k) {
+        case "name", "int", "float", "string", "template", "tmpl-start", "true", "false", "none", "(",
+             "[", "{", "!", "-", "~", "try": {
+            return true;
+        }
+    }
+    return false;
+}
+
+// `text ${value} text`: the pieces and values in order. Empty pieces are
+// left out; one with no ${ } at all is just a string.
+function parseTemplate(p: Parser): Parser, int {
+    let n = 0;
+    if (at(p, "template")) {
+        p, n = textPiece(p, 1, 1);
+        return p, n;
+    }
+    p, n = node(p, "template");
+    let parts: int[] = [];
+    let piece = 0;
+    p, piece = textPiece(p, 1, 2);
+    if (p.nodes[piece].text != "") {
+        parts = [...parts, piece];
+    }
+    while (true) {
+        let v = 0;
+        p, v = parseValue(p);
+        parts = [...parts, v];
+        let more = at(p, "tmpl-mid");
+        if (!more && !at(p, "tmpl-end")) {
+            p = failExpected(p, "'}' to end the ${ ... } in this template string", "");
+            break;
+        }
+        if (more) {
+            p, piece = textPiece(p, 1, 2);
+        } else {
+            p, piece = textPiece(p, 1, 1);
+        }
+        if (p.nodes[piece].text != "") {
+            parts = [...parts, piece];
+        }
+        if (!more) {
+            break;
+        }
+    }
+    p.nodes[n].items = parts;
+    return p, n;
+}
+
+// Values separated by commas, up to `close`, which may follow a last comma.
+export function valueList(p: Parser, close: Tok): Parser, int[] {
+    let list: int[] = [];
+    let comma = false;
+    while (!at(p, close) && !at(p, "end") && !p.quiet) {
+        let v = 0;
+        p, v = parseValue(p);
+        list = [...list, v];
+        p, comma = accept(p, ",");
+        if (!comma) {
+            break;
+        }
+    }
+    let closed = false;
+    p, closed = expect(p, close, "");
+    return p, list;
+}
+
+function parseRecord(p: Parser): Parser, int {
+    let n = 0;
+    p, n = node(p, "record");
+    let fields: int[] = [];
+    let ok = false;
+    p = advance(p);
+    while (!at(p, "}") && !at(p, "end") && !p.quiet) {
+        let f = 0;
+        p, f = node(p, "field");
+        p, ok = accept(p, "...");
+        if (ok) {
+            p.nodes[f].kind = "...";
+            let v = 0;
+            p, v = parseValue(p);
+            p.nodes[f].a = v;
+        } else {
+            p, ok = takeName(p, f, true);
+            if (ok) {
+                if (at(p, ",") || at(p, "}")) {
+                    // { name, lives }: a field set from the variable of its name
+                    let v = 0;
+                    p, v = node(p, "name");
+                    p.nodes[v].line = p.nodes[f].line;
+                    p.nodes[v].col = p.nodes[f].col;
+                    p.nodes[v].text = p.nodes[f].text;
+                    p.nodes[f].a = v;
+                } else {
+                    p, ok = expect(p, ":", "");
+                    if (ok) {
+                        let v = 0;
+                        p, v = parseValue(p);
+                        p.nodes[f].a = v;
+                    }
+                }
+            }
+        }
+        fields = [...fields, f];
+        p, ok = accept(p, ",");
+        if (!ok) {
+            break;
+        }
+    }
+    p, ok = expect(p, "}", "");
+    p.nodes[n].items = fields;
+    return p, n;
+}
+
+// Is the ( being looked at the start of an arrow or a function type? It
+// is if => follows its matching ), or for an arrow, : (its output type),
+// except after a case's values, where : ends them. Read ahead on a copy
+// of the lexer, so nothing is used up.
+export function arrowAhead(p: Parser, value: bool): bool {
+    let lx = p.lx;
+    let t = p.t;
+    let depth = 1;
+    while (true) {
+        lx, t = lexNext(lx);
+        if (t.kind == "(") {
+            depth += 1;
+        } else if (t.kind == ")") {
+            depth -= 1;
+        }
+        if (depth == 0 || t.kind == "end") {
+            break;
+        }
+    }
+    if (depth != 0) {
+        return false;
+    }
+    lx, t = lexNext(lx);
+    return t.kind == "=>" || (value && t.kind == ":" && !p.colonEnds);
+}
+
+// Inputs, up to ): name: type, or for an arrow just name, the type then
+// worked out from where it goes.
+export function parseInputs(p: Parser, typed: bool): Parser, int[] {
+    let inputs: int[] = [];
+    let ok = false;
+    while (!at(p, ")") && !p.quiet) {
+        let v = 0;
+        p, v = node(p, "var");
+        p, ok = takeName(p, v, false);
+        if (ok) {
+            if (typed) {
+                p, ok = expect(p, ":", " (a function's inputs need types, as in name: string)");
+            } else {
+                p, ok = accept(p, ":");
+            }
+            if (ok) {
+                let ty = 0;
+                p, ty = parseType(p);
+                p.nodes[v].a = ty;
+            }
+        }
+        inputs = [...inputs, v];
+        p, ok = accept(p, ",");
+        if (!ok) {
+            break;
+        }
+    }
+    p, ok = expect(p, ")", "");
+    return p, inputs;
+}
+
+// (n: int): int => { ... }, the output type left out to be worked out.
+function parseArrow(p: Parser): Parser, int {
+    let n = 0;
+    p, n = node(p, "arrow");
+    let inputs: int[] = [];
+    let outputs: int[] = [];
+    let ok = false;
+    p = advance(p);
+    let colonEnds = p.colonEnds;
+    p.colonEnds = false;
+    p, inputs = parseInputs(p, false);
+    if (!p.quiet) {
+        p, ok = accept(p, ":");
+        if (ok) {
+            let ty = 0;
+            p, ty = parseType(p);
+            outputs = [...outputs, ty];
+        }
+    }
+    if (!p.quiet) {
+        p, ok = expect(p, "=>", "");
+        if (ok) {
+            let body = 0;
+            p, body = parseBlock(p, " (an arrow's statements go in { }, as in (n) => { return n * 2; })");
+            p.nodes[n].b = body;
+        }
+    }
+    p.colonEnds = colonEnds;
+    p.nodes[n].items = inputs;
+    p.nodes[n].more = outputs;
+    return p, n;
+}
+
+export function parsePrimary(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    switch (p.t.kind) {
+        case "int": {
+            p, n = parseInt(p);
+            return p, n;
+        }
+        case "string": {
+            p, n = textPiece(p, 1, 1);
+            return p, n;
+        }
+        case "template", "tmpl-start": {
+            p, n = parseTemplate(p);
+            return p, n;
+        }
+        case "float": {
+            p, n = node(p, "float");
+            p.nodes[n].text = tokenWritten(p);
+            p = advance(p);
+            return p, n;
+        }
+        case "name": {
+            p, n = node(p, "name");
+            p.nodes[n].text = tokenWritten(p);
+            p = advance(p);
+            return p, n;
+        }
+        case "true": {
+            p, n = node(p, "true");
+            p = advance(p);
+            return p, n;
+        }
+        case "false": {
+            p, n = node(p, "false");
+            p = advance(p);
+            return p, n;
+        }
+        case "none": {
+            p, n = node(p, "none");
+            p = advance(p);
+            return p, n;
+        }
+        case "(": {
+            if (arrowAhead(p, true)) {
+                p, n = parseArrow(p);
+                return p, n;
+            }
+            p = advance(p);
+            p, n = parseValue(p);
+            p, ok = expect(p, ")", "");
+            return p, n;
+        }
+        case "[": {
+            let items: int[] = [];
+            p, n = node(p, "list");
+            p = advance(p);
+            while (!at(p, "]") && !at(p, "end") && !p.quiet) {      // values, and ...lists
+                let v = 0;
+                if (at(p, "...")) {
+                    p, v = node(p, "...");
+                    p = advance(p);
+                    let a = 0;
+                    p, a = parseValue(p);
+                    p.nodes[v].a = a;
+                } else {
+                    p, v = parseValue(p);
+                }
+                items = [...items, v];
+                p, ok = accept(p, ",");
+                if (!ok) {
+                    break;
+                }
+            }
+            p, ok = expect(p, "]", "");
+            p.nodes[n].items = items;
+            return p, n;
+        }
+        case "{": {
+            p, n = parseRecord(p);
+            return p, n;
+        }
+    }
+    p = failExpected(p, "a value", "");
+    return p, 0;
+}
+
+// The token being looked at, as written.

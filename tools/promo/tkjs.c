@@ -3,11 +3,19 @@
  * the file with Tinker's own parser (tinker/parse.c), so the browser runs
  * the same code GS/OS does.
  *
- *   tkjs [-lib] NAME FILE      prints FILE as a JavaScript module NAME
+ *   tkjs [-lib] [-values] NAME FILE   prints FILE as a JavaScript module NAME
  *
- * Each file becomes a function scope that gives back what it exports:
+ * With -values (for tools/tests/tk-reader.sh, which runs tk's reader on
+ * the Mac), a value copied from a variable is copied (tk.copy), as
+ * Tinker's records and lists are values, and v = [...v, x] grows v where
+ * it is, as Tinker does: the code it's for never keeps a list it grows
+ * anywhere else.
  *
- *     tk.module("film/film", (tk) => { ... return { newFilm, drawFilm }; });
+ * Each file becomes a function scope that gives back what it exports,
+ * handing out its functions first, so two files may import each other:
+ *
+ *     tk.module("film/film", (tk, out) => { out.newFilm = newFilm; ...
+ *                                           return { newFilm, drawFilm }; });
  *
  * Types go. What JavaScript does differently is done by tools/promo/tk.js:
  *   - several results: return a, b gives tk.many(a, b), and
@@ -26,6 +34,7 @@
 #include <string.h>
 
 static FILE *o;
+static bool values;      /* -values: copies, and growing in place */
 
 static void put(const char *s) { fputs(s, o); }
 static void putn(const char *s, usize n) { fwrite(s, 1, n, o); }
@@ -82,6 +91,19 @@ static const char *op_text(enum tk_tok op)
     case TK_STAR_EQ: return "*=";
     case TK_SLASH_EQ: return "/=";
     case TK_PERCENT_EQ: return "%=";
+    case TK_AMP: return "&";
+    case TK_BAR: return "|";
+    case TK_CARET: return "^";
+    case TK_TILDE: return "~";
+    case TK_SHL: return "<<";
+    case TK_SHR: return ">>";
+    case TK_USHR: return ">>>";
+    case TK_AMP_EQ: return "&=";
+    case TK_BAR_EQ: return "|=";
+    case TK_CARET_EQ: return "^=";
+    case TK_SHL_EQ: return "<<=";
+    case TK_SHR_EQ: return ">>=";
+    case TK_USHR_EQ: return ">>>=";
     default: return "/*?*/";
     }
 }
@@ -177,7 +199,8 @@ static void value(const struct tk_node *n)
             ((n->a->len == 3 && !memcmp(n->a->text, "int", 3)) ||
              (n->a->len == 5 && !memcmp(n->a->text, "float", 5)) ||
              (n->a->len == 6 && !memcmp(n->a->text, "string", 6)) ||
-             (n->a->len == 5 && !memcmp(n->a->text, "error", 5)))) {
+             (n->a->len == 5 && !memcmp(n->a->text, "error", 5)) ||
+             (n->a->len == 5 && !memcmp(n->a->text, "bytes", 5)))) {
             put("tk.as_");
             putn(n->a->text, n->a->len);
         } else {
@@ -250,6 +273,36 @@ static void block(const struct tk_node *n, int d)
     put("}");
 }
 
+/* A value, copied if -values and it's a variable's (or a part of one). */
+static void copied(const struct tk_node *n)
+{
+    bool copy = values && n && (n->kind == N_NAME || n->kind == N_MEMBER || n->kind == N_INDEX);
+    if (copy)
+        put("tk.copy(");
+    value(n);
+    if (copy)
+        put(")");
+}
+
+/* Are a and b written the same: p.items[i] and p.items[i]? */
+static bool same_text(const struct tk_node *a, const struct tk_node *b)
+{
+    if (!a || !b || a->kind != b->kind)
+        return false;
+    switch (a->kind) {
+    case N_NAME:
+        return a->len == b->len && !memcmp(a->text, b->text, a->len);
+    case N_MEMBER:
+        return a->len == b->len && !memcmp(a->text, b->text, a->len) && same_text(a->a, b->a);
+    case N_INDEX:
+        return same_text(a->a, b->a) && same_text(a->b, b->b);
+    case N_INT:
+        return a->value == b->value;
+    default:
+        return false;
+    }
+}
+
 static void let(const struct tk_node *n, const char *word)
 {
     put(word);
@@ -267,7 +320,7 @@ static void let(const struct tk_node *n, const char *word)
     }
     if (n->b) {
         put(" = ");
-        value(n->b);
+        copied(n->b);
     }
 }
 
@@ -285,10 +338,23 @@ static void simple(const struct tk_node *n)
             items(n->items, n->count);
             put("]");
         } else {
+            const struct tk_node *b = n->b;
+            if (values && n->op == TK_ASSIGN && b && b->kind == N_LIST && b->count &&
+                b->items[0]->kind == N_SPREAD && same_text(b->items[0]->a, n->items[0])) {
+                /* v = [...v, x]: grown where it is */
+                value(n->items[0]);
+                put(".push(");
+                items(b->items + 1, b->count - 1);
+                put(")");
+                return;
+            }
             value(n->items[0]);
         }
         fprintf(o, " %s ", op_text(n->op));
-        value(n->b);
+        if (n->count == 1 && n->op == TK_ASSIGN)
+            copied(n->b);
+        else
+            value(n->b);
     } else if (n->kind == N_EXPR) {
         value(n->a);
     }
@@ -392,12 +458,16 @@ int main(int argc, char **argv)
     o = stdout;
     bool library = false;
     int a = 1;
-    if (a < argc && !strcmp(argv[a], "-lib")) {
-        library = true;
-        a++;
+    for (; a < argc && argv[a][0] == '-'; a++) {
+        if (!strcmp(argv[a], "-lib"))
+            library = true;
+        else if (!strcmp(argv[a], "-values"))
+            values = true;
+        else
+            break;
     }
     if (argc - a != 2) {
-        fprintf(stderr, "usage: tkjs [-lib] NAME FILE\n");
+        fprintf(stderr, "usage: tkjs [-lib] [-values] NAME FILE\n");
         return 2;
     }
     const char *name = argv[a], *path = argv[a + 1];
@@ -421,9 +491,21 @@ int main(int argc, char **argv)
                 ps->errors[i].text);
     if (ps->error_count)
         return 1;
-    fprintf(o, "tk.module(\"%s\", (tk) => {\n", name);
+    fprintf(o, "tk.module(\"%s\", (tk, out) => {\n", name);
     const struct tk_node *prog = ps->program;
-    /* Imports first: each name taken from its module. */
+    /* Its functions handed out first (a function is there before its line
+     * runs), so a file it imports that imports it back finds them. */
+    for (usize i = 0; i < prog->count; i++) {
+        const struct tk_node *n = prog->items[i];
+        if (n->kind == N_FUNCTION && n->exported && !n->external) {
+            put("    out.");
+            putn(n->text, n->len);
+            put(" = ");
+            putn(n->text, n->len);
+            put(";\n");
+        }
+    }
+    /* Then imports: each name taken from its module. */
     for (usize i = 0; i < prog->count; i++) {
         const struct tk_node *n = prog->items[i];
         if (n->kind != N_IMPORT)

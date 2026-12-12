@@ -46,7 +46,7 @@ space rocks/                  the folder: lowercase
 - **A job's parts sit beside its face:** `ship/thrust`, `ship/scene` (its drawing), `ship/checks`. A part may import its face; the face never imports a part that imports it back. Tinker has no re-exporting, so main imports the parts it needs (a scene, the checks) straight from the folder; other jobs don't.
 - **`shared/` for what several jobs use,** and nothing else: the screen's size, the colours, small helpers. A job never imports another job's parts.
 - **Names are lowercase letters and digits,** as `tinker add` makes them: `doorstep`, `hyperdairy`. Short, one word where it can be.
-- **No circles:** if `ship` imports `rocks`, `rocks` doesn't import `ship`. What both need goes in `shared/`.
+- **No circles:** if `ship` imports `rocks`, `rocks` doesn't import `ship`. What both need goes in `shared/`. The one exception: parts of one job may import each other when their work calls itself back, as a reader's or a checker's does (a value holds a statement, which holds values). The face is never in the circle, and jobs never are (Paul, 12 Dec 2026).
 
 ## Files
 

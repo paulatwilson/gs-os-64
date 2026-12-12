@@ -31,7 +31,8 @@ enum tk_node_kind {
                        b: N_BLOCK. Its type (T_FUNCTION) is set by the checker */
 
     /* Types */
-    N_TYPE_NAME,    /* text: int, float, string, a type's name... */
+    N_TYPE_NAME,    /* text: int, float, string, a type's name...; items: its inputs, as in
+                       Map<string, int> (none for most) */
     N_TYPE_LIST,    /* a: the type of each item (int[] is a list of int) */
     N_TYPE_RECORD,  /* items: N_FIELD (text, a: its type) */
     N_TYPE_UNION,   /* items: the choices (types, or N_STRING for "text") */

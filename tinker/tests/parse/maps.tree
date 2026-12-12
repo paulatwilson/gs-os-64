@@ -1,0 +1,15 @@
+(program
+  (let (var ages (Map string int)))
+  (let (var deep (Map string (Map int (list-of string)))))
+  (let (var deeper (Map int (Map int (Map int bool)))))
+  (let (var packed (Map string int)) ages)
+  (let (var packed2 (Map string (Map string int))) deep)
+  (let (var both (one-of (Map string int) none)) none)
+  (let (var list (list-of (Map string int))) (list))
+  (function count ( (var names (Map string int)) (var key string) ) ( (Map string int) ) (block
+    (assign += (index names key) 1)
+    (return names)
+  ))
+  (type Table (record-type (field names (Map string (function-type int (var n int))))))
+  (let (var shifted) (binary >>> (binary >> 64 2) 1))
+)

@@ -1,0 +1,156 @@
+// The tree as text, for tests and tk -tree (tinker/tree.c's printing,
+// written again in Tinker): one statement a line, values written inside
+// ( ), e.g. (let (var x) (binary + 1 2)). It must match the C reader's
+// byte for byte.
+
+import { tokName } from "reader/tokens";
+import { Node, Tree } from "reader/nodes";
+
+// The whole tree, without the line end after it (print adds that).
+export function treeText(tree: Tree): string {
+    let out: string[] = [];
+    out = printNode(tree.nodes, tree.program, 0, out);
+    return out.join("");
+}
+
+// A whole number as the C reader prints it, unsigned: 2^63 is kept as the
+// smallest int, the only one below 0 a number written out can be.
+export function unsigned(v: int): string {
+    if (v < 0) {
+        return "9223372036854775808";
+    }
+    return `${v}`;
+}
+
+const hexDigits = "0123456789abcdef";
+
+// A string's text in double quotes, with " \ and control characters
+// written as escapes.
+function quoted(text: string): string {
+    let out: bytes = [34];                          // "
+    for (const c of bytes(text)) {
+        if (c == 34 || c == 92) {                   // " and \
+            out = [...out, 92, c];
+        } else if (c == 10) {
+            out = [...out, 92, 110];                // \n
+        } else if (c == 9) {
+            out = [...out, 92, 116];                // \t
+        } else if (c == 13) {
+            out = [...out, 92, 114];                // \r
+        } else if (c < 0x20) {
+            let digits = bytes(hexDigits);
+            out = [...out, 92, 120, digits[c >> 4], digits[c & 15]];     // \x1f
+        } else {
+            out = [...out, c];
+        }
+    }
+    out = [...out, 34];
+    return string(out);
+}
+
+// An operator as the tree shows it: as a message names it, less its
+// first and last character (its quotes).
+function opText(n: Node): string {
+    let name = tokName(n.op);
+    return name.slice(1, name.length - 1);
+}
+
+// Statements in a list go one a line; everything else on the same line.
+function onOwnLines(n: Node): bool {
+    return n.kind == "program" || n.kind == "block";
+}
+
+function printList(nodes: Node[], items: int[], lines: bool, indent: int, out: string[]): string[] {
+    for (const item of items) {
+        if (lines) {
+            out = [...out, "\n", "  ".repeat(indent)];
+        } else {
+            out = [...out, " "];
+        }
+        out = printNode(nodes, item, indent, out);
+    }
+    return out;
+}
+
+function printNode(nodes: Node[], i: int, indent: int, out: string[]): string[] {
+    if (i == 0) {
+        out = [...out, "?"];
+        return out;
+    }
+    let n = nodes[i];
+    switch (n.kind) {
+        case "int": {
+            out = [...out, unsigned(n.value)];
+            return out;
+        }
+        case "string": {
+            out = [...out, quoted(n.text)];
+            return out;
+        }
+        case "true", "false", "none": {
+            out = [...out, n.kind];
+            return out;
+        }
+        case "type-name": {
+            if (n.items.length > 0) {               // Map<string, int> as (Map string int)
+                out = [...out, "(", n.text];
+                out = printList(nodes, n.items, false, indent, out);
+                out = [...out, ")"];
+                return out;
+            }
+            out = [...out, n.text];
+            return out;
+        }
+        case "float", "name": {
+            out = [...out, n.text];
+            return out;
+        }
+    }
+    out = [...out, "("];
+    if (n.exported) {
+        out = [...out, "export "];
+    }
+    if (n.external) {
+        out = [...out, "external "];
+    }
+    out = [...out, n.kind];
+    if (n.kind == "unary" || n.kind == "binary" || n.kind == "assign" || n.kind == "for-of") {
+        out = [...out, " ", opText(n)];
+    }
+    if (n.text != "" && n.kind != "import") {
+        out = [...out, " ", n.text];
+    }
+    if (n.kind == "import") {
+        out = [...out, " ", quoted(n.text)];
+    }
+    // Then a, the lists, then b, c and d. An empty part of a for (;;)
+    // shows as -, so the parts line up.
+    let kids = [n.a, n.b, n.c, n.d];
+    for (let k = 0; k < 4; k++) {
+        if (kids[k] != 0 || (n.kind == "for" && k < 3)) {
+            out = [...out, " "];
+            if (kids[k] != 0) {
+                out = printNode(nodes, kids[k], indent, out);
+            } else {
+                out = [...out, "-"];
+            }
+        }
+        if (k > 0) {
+            continue;
+        }
+        if (n.kind == "function" || n.kind == "arrow") {
+            out = [...out, " ("];
+            out = printList(nodes, n.items, false, indent, out);
+            out = [...out, " ) ("];
+            out = printList(nodes, n.more, false, indent, out);
+            out = [...out, " )"];
+        } else {
+            out = printList(nodes, n.items, onOwnLines(n), indent + 1, out);
+        }
+    }
+    if (onOwnLines(n) && n.items.length > 0) {
+        out = [...out, "\n", "  ".repeat(indent)];
+    }
+    out = [...out, ")"];
+    return out;
+}

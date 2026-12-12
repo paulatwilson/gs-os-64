@@ -1,0 +1,106 @@
+// The tree a Tinker file is read into (tinker/tree.h, written again in
+// Tinker). Every part of the program is a Node, kept in one list, the
+// tree's arena: a node points at others by their place in it. Place 0 is
+// no node (NULL in the C reader), so a part left out is 0.
+//
+// Which fields a node uses depends on its kind:
+//   "int"         value (up to 2^63: 2^63 itself is kept as the smallest int)
+//   "float"       text, as written
+//   "string"      text, escapes read
+//   "template"    items: "string" pieces and the ${...} values between
+//   "true", "false", "none"
+//   "name"        text
+//   "list"        items: the values, and "..." (a: a list)
+//   "record"      items: "field" (text, a: value) and "..." (a)
+//   "field", "..."
+//   "unary"       op ("!", "-", "~"), a
+//   "binary"      op, a, b
+//   "try"         a: the call whose error goes back to the caller
+//   "call"        a: what's called, items: the arguments
+//   "member"      a, text: the field's name; op "?." for a?.name
+//   "choose"      a ? b : c
+//   "index"       a, b: the index
+//   "arrow"       items: "var" inputs (a: type or 0), more: output type, b: "block"
+//   "type-name"   text; items: its inputs, as in Map<string, int>
+//   "list-of"     a: the type of each item
+//   "record-type" items: "field" (text, a: its type)
+//   "one-of"      items: the choices (types, or "string" for "text")
+//   "function-type" items: "var" inputs (a: type), a: the output type
+//   "let", "const" items: "var" (text, a: type or 0), b: value or 0
+//   "var"
+//   "assign"      op ("=", "+="...), items: what's set, b: value; text "++" or "--"
+//   "do"          a: a value worked out for what it does (a call)
+//   "block"       items: statements
+//   "if"          a: condition, b: "block", c: else ("block", "if" or 0)
+//   "while"       a: condition, b: "block"
+//   "for"         a: start, b: condition, c: step (each may be 0), d: "block"
+//   "for-of"      op ("let" or "const"), text: the name, a: the list, d: "block"
+//   "switch"      a: value, items: "case"
+//   "case"        items: the values (none for default), b: "block"
+//   "break", "continue"
+//   "return"      items: the values
+//   "function"    text: name, items: "var" inputs, more: output types, b:
+//                 "block", or 0 with external set: made in C, in a Tinkle file
+//   "type"        text: name, a: the type (0 when made in C: external)
+//   "import"      items: "name", text: where from, value 1 once it's read
+//   "program"     items: everything at the top, in order
+
+import { Tok } from "reader/tokens";
+
+// A node's kind. Most are written in the tree as they're named here.
+export type Kind = "int" | "float" | "string" | "template" | "true" | "false" | "none" | "name" |
+    "list" | "record" | "field" | "..." | "unary" | "binary" | "try" | "call" | "member" |
+    "choose" | "index" | "arrow" |
+    "type-name" | "list-of" | "record-type" | "one-of" | "function-type" |
+    "let" | "const" | "var" | "assign" | "do" | "block" | "if" | "while" | "for" | "for-of" |
+    "switch" | "case" | "break" | "continue" | "return" |
+    "function" | "type" | "import" | "program";
+
+export type Node = {
+    kind: Kind;
+    op: Tok;
+    exported: bool;
+    external: bool;
+    line: int;
+    col: int;
+    text: string;
+    value: int;
+    a: int;
+    b: int;
+    c: int;
+    d: int;
+    items: int[];
+    more: int[];
+    // Left by the checker, for making code (tk_node's last fields):
+    type: int;                  // a value's type, in the checker's list of types; 0 before
+    decl: int;                  // a name: the "var", "function" or "type" it names
+    owner: int;                 // a "var": the "function" or "arrow" it belongs to
+    up: int;                    // an "arrow": the function or arrow it's written in
+    global: bool;               // a "var" set at the top of a file
+    boxed: bool;                // a "var" an arrow uses, kept in a box so both see it
+    captures: int[];            // an "arrow": the boxed "var"s from around it it uses
+};
+
+// A mistake in the text: its line and column, and what's wrong, in words.
+export type Problem = {
+    line: int;
+    col: int;
+    text: string;
+};
+
+// A file read: its nodes (0 is no node), the program's node, and the
+// mistakes found, in order down the file.
+export type Tree = {
+    nodes: Node[];
+    program: int;
+    problems: Problem[];
+};
+
+// A new node of this kind, at this line and column, with nothing in it.
+export function blankNode(kind: Kind, line: int, col: int): Node {
+    return {
+        kind, op: "end", exported: false, external: false, line, col, text: "", value: 0,
+        a: 0, b: 0, c: 0, d: 0, items: [], more: [],
+        type: 0, decl: 0, owner: 0, up: 0, global: false, boxed: false, captures: [],
+    };
+}

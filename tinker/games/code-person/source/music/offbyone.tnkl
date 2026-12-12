@@ -1,0 +1,431 @@
+// Little Code Person sings Off By One: Paul's words (talk/songs), word
+// for word. 80s synth pop with a chip's sound: riffs that lock together,
+// a bouncing bass and bells, with a home computer's bleeps, zaps and disk
+// rattle. In C major at 128 beats a minute. Claude's tune, for Paul's notes.
+//
+//     import { offByOneSong } from "music/offbyone";
+//     try playMusic(offByOneSong(), false);    // about 2 minutes, then one bar too many
+//
+// Pitches are MIDI's: 60 is middle C, a semitone each. Times in beats.
+
+import { Note, Part, Song, Voice, Line, drums, plainVoice } from "MusicShop";
+
+// General MIDI's instruments and drums used here.
+const synthBass = 38;
+const squareLead = 80;      // the main riff
+const calliope = 82;        // the chip arpeggio (a triangle)
+const chiffLead = 83;       // the answering riff (a thin pulse)
+const celesta = 8;          // the bells
+const bleep = 124;          // a computer's bleep
+const zap = 127;            // a laser zap
+const plink = 123;          // an ice plink
+const rocket = 125;         // noise rising
+const kick = 36;
+const sideStick = 37;       // the disk drive's rattle
+const snare = 38;
+const clap = 39;
+const closedHat = 42;
+const openHat = 46;
+const crash = 49;
+const shaker = 54;
+const lowTom = 41;
+const midTom = 45;
+const highTom = 48;
+
+// A bar's chord: its bass note, low down, and three notes from the bottom.
+type Chord = {
+    root: int;
+    notes: int[];
+};
+const chC: Chord = { root: 36, notes: [55, 60, 64] };
+const chG: Chord = { root: 43, notes: [55, 59, 62] };
+const chAm: Chord = { root: 45, notes: [57, 60, 64] };
+const chF: Chord = { root: 41, notes: [53, 57, 60] };
+
+// How the drums play in a section.
+//   none    none at all
+//   verse   kick on one, three and the off-beat before three; snare on two
+//           and four; hats on the off-beats; a soft shaker
+//   chorus  a kick every beat, snare and clap on two and four, hats, shaker,
+//           an open hat every other bar
+//   hit     one kick (and a crash, if it has one) on its first beat
+type Drums = "none" | "verse" | "chorus" | "hit";
+// How the drums end a section: none, falling toms in the last beat, or a
+// snare roll through the last bar.
+type Fill = "none" | "toms" | "roll";
+
+// A line he sings: from which bar of its section, its words, and a note
+// for each vowel sound, [beat from that bar, pitch, beats].
+type Sung = {
+    bar: int;
+    words: string;
+    notes: float[][];
+};
+
+// A part of the song. Its length is its chords: one a bar.
+type Section = {
+    name: string;
+    chords: Chord[];
+    drums: Drums;
+    fill: Fill;
+    crash: bool;            // a crash on its first beat
+    rattle: bool;           // the disk drive rattles in the last two bars of each four
+    bass: bool;
+    hold: bool;             // the bass holds the first chord all through (an ending)
+    riff: float;            // the main riff's loudness (0: none)
+    counter: float;         // the answering riff's
+    arp: float;             // the arpeggio's
+    bells: float[][][];     // the bells, a bar at a time, [beat, pitch, beats] ([]: none)
+    fx: float[][];          // computer sounds: [beat from its start, instrument, pitch, beats, loudness]
+    sung: Sung[];
+};
+
+function note(at: float, pitch: int, length: float, loudness: float): Note {
+    return { at: at, pitch: pitch, length: length, loudness: loudness };
+}
+
+function blank(name: string, chords: Chord[]): Section {
+    return {
+        name: name, chords: chords, drums: "verse", fill: "none", crash: false, rattle: false,
+        bass: true, hold: false, riff: 0, counter: 0, arp: 0, bells: [], fx: [], sung: [],
+    };
+}
+
+// ---- The computer's sounds ----
+
+// A computer thinking: bleeps an eighth apart, all over the place.
+const thinking = [96, 84, 91, 100, 88, 93, 86, 98, 90, 95, 84, 101, 89, 94, 87, 96];
+function dataRun(from: float, count: int): float[][] {
+    let found: float[][] = [];
+    for (let i = 0; i < count; i++) {
+        found = [...found, [from + i * 0.5, bleep, thinking[i % 16], 0.15, 0.32]];
+    }
+    return found;
+}
+// Something's gone wrong: three bleeps falling.
+function uhOh(from: float): float[][] {
+    return [[from, bleep, 84, 0.3, 0.4], [from + 0.5, bleep, 79, 0.3, 0.4], [from + 1, bleep, 72, 0.9, 0.4]];
+}
+
+// ---- The tunes ----
+
+// The two riffs, a sixteenth a step, which chord note each plays (3: the
+// bottom one an octave up; -1: none). The answer plays only in the riff's
+// gaps, so the two lock together into one line.
+const riffSteps = [3, -1, 2, 1, -1, 2, 0, -1, 3, -1, 2, 1, 2, -1, 0, -1];
+const counterSteps = [-1, 1, -1, -1, 2, -1, -1, 0, -1, 2, -1, -1, -1, 1, -1, 3];
+const arpSteps = [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 1, 2];
+
+// The bells in a chorus: a slow tune falling against his.
+const chorusBells: float[][][] = [
+    [[0, 81, 1.5], [1.5, 79, 0.5], [2, 77, 2]],
+    [[0, 79, 1.5], [1.5, 77, 0.5], [2, 74, 2]],
+    [[0, 76, 1.5], [1.5, 77, 0.5], [2, 79, 2]],
+    [[0, 76, 3], [3, 72, 1]],
+    [[0, 81, 1.5], [1.5, 79, 0.5], [2, 77, 2]],
+    [[0, 79, 1.5], [1.5, 77, 0.5], [2, 74, 2]],
+    [[0, 76, 1.5], [1.5, 74, 0.5], [2, 72, 2]],
+    [[0, 72, 4]],
+];
+// The bells in the break: "off by one, off by one", high.
+const breakBells: float[][][] = [
+    [[0, 84, 0.5], [0.5, 84, 0.5], [1, 81, 1.5]],
+    [[0, 86, 0.5], [0.5, 86, 0.5], [1, 83, 2]],
+    [], [],
+    [[0, 84, 0.5], [0.5, 84, 0.5], [1, 81, 1.5]],
+    [[0, 86, 0.5], [0.5, 86, 0.5], [1, 83, 2]],
+    [], [],
+];
+
+// His tunes. A verse line: ten syllables, da-DUM five times.
+const verseUp: float[][] = [[0.5, 55, 0.5], [1, 60, 0.5], [1.5, 59, 0.5], [2, 60, 0.5], [2.5, 62, 0.5],
+                            [3, 60, 0.5], [3.5, 59, 0.5], [4, 59, 0.5], [4.5, 57, 0.5], [5, 55, 2.5]];
+const verseDown: float[][] = [[0.5, 57, 0.5], [1, 60, 0.5], [1.5, 59, 0.5], [2, 57, 0.5], [2.5, 60, 0.5],
+                              [3, 57, 0.5], [3.5, 55, 0.5], [4, 53, 0.5], [4.5, 55, 0.5], [5, 57, 2.5]];
+const verseLast: float[][] = [[0.5, 55, 0.5], [1, 60, 0.5], [1.5, 60, 0.5], [2, 60, 0.5], [2.5, 57, 0.5],
+                              [3, 60, 0.5], [3.5, 60, 0.5], [4, 62, 0.5], [4.5, 60, 0.5], [5, 62, 2.5]];
+// The chorus, a line at a time.
+const offByOneTune: float[][] = [[0, 60, 0.5], [0.5, 60, 0.5], [1, 57, 1.5], [4, 62, 0.5], [4.5, 62, 0.5], [5, 59, 2]];
+const startedTune: float[][] = [[0, 60, 0.5], [0.5, 60, 0.5], [1, 59, 0.5], [1.5, 60, 1], [2.5, 55, 1],
+                                [3.5, 55, 0.5], [4, 57, 0.5], [4.5, 57, 0.5], [5, 55, 0.5], [5.5, 60, 2]];
+const noneTune: float[][] = [[0, 57, 0.5], [0.5, 57, 0.5], [1, 57, 0.5], [1.5, 60, 1], [2.5, 57, 0.5],
+                             [3, 57, 0.5], [3.5, 59, 0.5], [4, 59, 0.5], [4.5, 59, 0.5], [5, 62, 2.5]];
+const closeTune: float[][] = [[0, 60, 0.5], [0.5, 59, 0.5], [1, 57, 1], [2, 55, 0.5], [2.5, 57, 1],
+                              [4, 60, 0.5], [4.5, 60, 0.5], [5, 60, 2.5]];
+
+// ---- The sections ----
+
+// The intro: the computer wakes and thinks, the riff alone, a rocket
+// rising; then everything comes in.
+function introStart(): Section {
+    return { ...blank("Intro", [chC, chG, chF, chG]),
+             drums: "none", bass: false, riff: 0.4,
+             fx: [...dataRun(0, 16), [8, rocket, 40, 7.9, 0.35]] };
+}
+function introBuild(): Section {
+    return { ...blank("Intro, building", [chC, chG, chF, chG]),
+             drums: "chorus", fill: "toms", crash: true, riff: 0.4, counter: 0.22,
+             fx: [[0, plink, 96, 1, 0.5]] };
+}
+
+// A verse: the riff stops so his words are heard; the answer stays, and
+// the computer bleeps back at the end of each line.
+function verse(name: string, words: string[]): Section {
+    let tunes = [verseUp, verseDown, verseUp, verseLast];
+    let sung: Sung[] = [];
+    let fx: float[][] = [];
+    for (let i = 0; i < 4; i++) {
+        sung = [...sung, { bar: i * 2, words: words[i], notes: tunes[i] }];
+        fx = [...fx, [i * 8 + 7, bleep, 91, 0.12, 0.3], [i * 8 + 7.5, bleep, 96, 0.12, 0.3]];
+    }
+    return { ...blank(name, [chC, chG, chAm, chF, chC, chG, chF, chG]),
+             fill: "toms", crash: true, counter: 0.22, sung: sung, fx: fx };
+}
+
+// The chorus: both riffs, the bells' tune against his; big adds the arpeggio.
+function chorus(name: string, big: bool): Section {
+    return { ...blank(name, [chF, chG, chC, chAm, chF, chG, chC, chC]),
+             drums: "chorus", fill: "toms", crash: true, riff: 0.38, counter: 0.22,
+             arp: big ? 0.2 : 0, bells: chorusBells,
+             fx: [[31, zap, 84, 0.5, 0.4]],
+             sung: [
+        { bar: 0, words: "Off by one, off by one", notes: offByOneTune },
+        { bar: 2, words: "Started at zero, should've started at one", notes: startedTune },
+        { bar: 4, words: "Or was it one when it should have been none?", notes: noneTune },
+        { bar: 6, words: "Close enough, ship it, off by one", notes: closeTune },
+    ] };
+}
+
+// The break: no singing. The bells sing the hook, the disk drive rattles,
+// and the computer goes wrong (twice), then a rocket into verse 2.
+function machineBreak(): Section {
+    return { ...blank("Break", [chF, chG, chC, chAm, chF, chG, chAm, chG]),
+             drums: "chorus", fill: "roll", crash: true, rattle: true,
+             riff: 0.42, counter: 0.25, arp: 0.2, bells: breakBells,
+             fx: [...uhOh(8), ...dataRun(10, 4), [15, zap, 84, 0.5, 0.45],
+                  ...uhOh(24), [26, rocket, 40, 5.9, 0.35], [31.75, plink, 96, 0.5, 0.5]] };
+}
+
+// The ending: the hook and the last line again, then one chord rung out...
+function ending(): Section {
+    return { ...blank("Ending", [chF, chG, chC, chC]),
+             drums: "chorus", crash: true, riff: 0.38, counter: 0.22, arp: 0.2,
+             bells: chorusBells.slice(4, 8),
+             sung: [
+        { bar: 0, words: "Off by one, off by one", notes: offByOneTune },
+        { bar: 2, words: "Close enough, ship it, off by one", notes: closeTune },
+    ] };
+}
+function lastHit(): Section {
+    return { ...blank("Last hit", [chC, chC]),
+             drums: "hit", crash: true, hold: true,
+             bells: [[[0, 72, 6], [0, 76, 6], [0, 79, 6]], []],
+             fx: [[0, plink, 96, 1, 0.5]] };
+}
+// ...and one bar too many: off by one.
+function oneTooMany(): Section {
+    return { ...blank("One too many", [chC]),
+             drums: "hit", bass: false,
+             fx: [[0, bleep, 84, 0.3, 0.45], [0.5, bleep, 96, 0.15, 0.35]] };
+}
+
+// ---- Playing a section, a bar at a time ----
+
+// The bass: eighths bouncing between the root, its octave and its fifth;
+// held, one long note.
+function bassBar(s: Section, bar: int, at: float): Note[] {
+    let root = s.chords[s.hold ? 0 : bar].root;
+    if (s.hold) {
+        return bar == 0 ? [note(at, root, s.chords.length * 4 - 0.1, 0.95)] : [];
+    }
+    const pattern = [0, 12, 0, 0, 12, 0, 7, 12];
+    let notes: Note[] = [];
+    for (let i = 0; i < 8; i++) {
+        notes = [...notes, note(at + i * 0.5, root + pattern[i], 0.4, i % 2 == 0 ? 0.95 : 0.7)];
+    }
+    return notes;
+}
+
+// A chord note: 0 to 2 from the bottom, 3 the bottom an octave up; raised by up.
+function chordNote(c: Chord, i: int, up: int): int {
+    return i == 3 ? c.notes[0] + 12 + up : c.notes[i] + up;
+}
+
+// A riff, an answer or an arpeggio: sixteenths by its steps.
+function stepsBar(s: Section, bar: int, at: float, steps: int[], up: int, loud: float): Note[] {
+    if (loud <= 0) {
+        return [];
+    }
+    let c = s.chords[bar];
+    let notes: Note[] = [];
+    for (let i = 0; i < 16; i++) {
+        if (steps[i] >= 0) {
+            notes = [...notes, note(at + i * 0.25, chordNote(c, steps[i], up), 0.2, i % 4 == 0 ? loud + 0.08 : loud)];
+        }
+    }
+    return notes;
+}
+
+function bellsBar(s: Section, bar: int, at: float): Note[] {
+    if (bar >= s.bells.length) {
+        return [];
+    }
+    return s.bells[bar].map((n) => {
+        return note(at + n[0], int(n[1]), n[2] - 0.05, 0.35);
+    });
+}
+
+function drumBar(s: Section, bar: int, at: float): Note[] {
+    let notes: Note[] = [];
+    let last = bar == s.chords.length - 1;
+    if (bar == 0 && s.crash) {
+        notes = [...notes, note(at, crash, 1, 0.8)];
+    }
+    if (s.drums == "none") {
+        return notes;
+    }
+    if (s.drums == "hit") {
+        return bar == 0 ? [...notes, note(at, kick, 0.5, 1), note(at, clap, 0.25, 0.7)] : notes;
+    }
+    let roll = last && s.fill == "roll";
+    for (let beat = 0; beat < 4; beat++) {
+        let b = at + beat;
+        if (last && beat == 3 && s.fill == "toms") {
+            const falling = [highTom, highTom, midTom, lowTom];
+            for (let i = 0; i < 4; i++) {
+                notes = [...notes, note(b + i * 0.25, falling[i], 0.2, 0.75 + i * 0.05)];
+            }
+            continue;
+        }
+        if (s.drums == "verse") {
+            if (beat == 0 || beat == 2) {
+                notes = [...notes, note(b, kick, 0.25, beat == 0 ? 1.0 : 0.85)];
+            }
+            if (beat == 1) {
+                notes = [...notes, note(b + 0.5, kick, 0.25, 0.7)];
+            }
+        } else {
+            notes = [...notes, note(b, kick, 0.25, beat == 0 ? 1.0 : 0.85)];
+        }
+        if ((beat == 1 || beat == 3) && !roll) {
+            notes = [...notes, note(b, snare, 0.25, 0.75)];
+            if (s.drums == "chorus") {
+                notes = [...notes, note(b, clap, 0.25, 0.6)];
+            }
+        }
+        notes = [...notes, note(b + 0.5, closedHat, 0.1, 0.45),
+                 note(b + 0.25, shaker, 0.1, 0.3), note(b + 0.75, shaker, 0.1, 0.3)];
+        if (s.rattle && bar % 4 >= 2) {
+            for (let i = 0; i < 4; i++) {
+                notes = [...notes, note(b + i * 0.25, sideStick, 0.1, i == 0 ? 0.35 : 0.22)];
+            }
+        }
+        if (roll) {
+            for (let i = 0; i < 4; i++) {
+                let k = (beat * 4 + i) / 15.0;
+                notes = [...notes, note(b + i * 0.25, snare, 0.2, 0.35 + 0.6 * k)];
+            }
+        }
+    }
+    if (s.drums == "chorus" && bar % 2 == 1 && !last) {
+        notes = [...notes, note(at + 3.5, openHat, 0.4, 0.5)];
+    }
+    return notes;
+}
+
+// His singing: low, where his words are clearest; more robot than the
+// theme, for the Speak & Spell sound.
+function singer(): Voice {
+    return { ...plainVoice(), robot: 0.65 };
+}
+
+function song(sections: Section[]): Song {
+    let beat: Note[] = [];
+    let bass: Note[] = [];
+    let riff: Note[] = [];
+    let counter: Note[] = [];
+    let arp: Note[] = [];
+    let bells: Note[] = [];
+    let bleeps: Note[] = [];
+    let zaps: Note[] = [];
+    let plinks: Note[] = [];
+    let rockets: Note[] = [];
+    let lines: Line[] = [];
+    let at = 0.0;
+    for (let s of sections) {
+        for (let bar = 0; bar < s.chords.length; bar++) {
+            let b = at + bar * 4;
+            beat = [...beat, ...drumBar(s, bar, b)];
+            if (s.bass) {
+                bass = [...bass, ...bassBar(s, bar, b)];
+            }
+            riff = [...riff, ...stepsBar(s, bar, b, riffSteps, 12, s.riff)];
+            counter = [...counter, ...stepsBar(s, bar, b, counterSteps, 24, s.counter)];
+            arp = [...arp, ...stepsBar(s, bar, b, arpSteps, 24, s.arp)];
+            bells = [...bells, ...bellsBar(s, bar, b)];
+        }
+        for (let f of s.fx) {
+            let n = note(at + f[0], int(f[2]), f[3], f[4]);
+            let which = int(f[1]);
+            if (which == bleep) {
+                bleeps = [...bleeps, n];
+            } else if (which == zap) {
+                zaps = [...zaps, n];
+            } else if (which == plink) {
+                plinks = [...plinks, n];
+            } else {
+                rockets = [...rockets, n];
+            }
+        }
+        for (let l of s.sung) {
+            let from = at + l.bar * 4;
+            lines = [...lines, { words: l.words, notes: l.notes.map((x) => {
+                return note(from + x[0], int(x[1]), x[2], 1);
+            }) }];
+        }
+        at += s.chords.length * 4;
+    }
+    return {
+        tempo: 128,
+        beats: at,
+        loopFrom: 0,
+        parts: [
+            { instrument: drums, notes: beat },
+            { instrument: synthBass, notes: bass },
+            { instrument: squareLead, notes: riff },
+            { instrument: chiffLead, notes: counter },
+            { instrument: calliope, notes: arp },
+            { instrument: celesta, notes: bells },
+            { instrument: bleep, notes: bleeps },
+            { instrument: zap, notes: zaps },
+            { instrument: plink, notes: plinks },
+            { instrument: rocket, notes: rockets },
+        ],
+        voice: singer(),
+        lines: lines,
+    };
+}
+
+// The whole song, about 2 minutes: Paul's words as he wrote them, the
+// chorus twice at the end, and one bar too many.
+export function offByOneSong(): Song {
+    return song([
+        introStart(),
+        introBuild(),
+        verse("Verse 1", ["I counted all the sheep from one to ten",
+                          "The loop went round and counted them again",
+                          "Eleven sheep are standing in the pen",
+                          "I'm off by one, I'm off by one again"]),
+        chorus("Chorus", false),
+        machineBreak(),
+        verse("Verse 2", ["I built a fence with posts along the lane",
+                          "Ten bits of fence, ten posts, and then the rain",
+                          "Showed up a gap right where the cows got out",
+                          "You need eleven posts. I'll sort it out."]),
+        chorus("Chorus", false),
+        chorus("Last chorus", true),
+        ending(),
+        lastHit(),
+        oneTooMany(),
+    ]);
+}

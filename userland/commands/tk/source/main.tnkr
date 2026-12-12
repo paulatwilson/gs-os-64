@@ -1,0 +1,123 @@
+// tk: Tinker's compiler, written in Tinker (docs/tinker-spec.md, "Tinker
+// in Tinker"). So far it reads and checks types: it prints each mistake
+// in a file, and its tree or its types, exactly as the C reader and
+// checker do (tinker -tree in GS/OS, tkparse and tkcheck on the Mac), so
+// the two can be compared.
+//
+//   tk [-lib] [-tree] FILE...   reads each file as a program (or a
+//                               library, with -lib); exits 1 if there
+//                               was a mistake
+//   tk -deep N                  reads a made-up file nested N levels deep
+//                               (calls inside calls, then { }), to check
+//                               the deepest allowed reads and fits the stack
+//   tk check LIST               tk's checks: each file in LIST read or
+//                               checked, and compared with what the C
+//                               reader or checker said (see reader/checks)
+//   tk -builtin FILE [-lib FOLDER]... [-types] FILE
+//                               checks a program's types, as tkcheck does
+//                               on the Mac: FILE the built-in Tinkle file,
+//                               imports looked for in the program's own
+//                               folder then each -lib folder; prints each
+//                               mistake, and with -types the type of every
+//                               name set; exits 1 if there was a mistake
+
+import { readTinker, readReport } from "reader/reader";
+import { readerChecks, shortName } from "reader/checks";
+import { readSource, checkTinker, checkReport } from "checker/checker";
+
+let words = args();
+
+if (words.length > 0 && words[0] == "-builtin") {
+    let builtinPath = "";
+    let libs: string[] = [];
+    let types = false;
+    let file = "";
+    for (let i = 0; i < words.length; i++) {
+        if (words[i] == "-builtin" && i + 1 < words.length) {
+            i += 1;
+            builtinPath = words[i];
+        } else if (words[i] == "-lib" && i + 1 < words.length) {
+            i += 1;
+            libs = [...libs, words[i]];
+        } else if (words[i] == "-types") {
+            types = true;
+        } else {
+            file = words[i];
+        }
+    }
+    if (builtinPath == "" || file == "") {
+        print("usage: tk -builtin FILE [-lib FOLDER]... [-types] FILE");
+        exit(2);
+    }
+    let builtin, builtinOk = readSource(builtinPath);
+    let program, programOk = readSource(file);
+    if (!builtinOk || !programOk) {
+        print(`${builtinOk ? file : builtinPath}: can't read it`);
+        exit(2);
+    }
+    let checked = checkTinker(program, builtin, libs);
+    let lines, count = checkReport(checked, types);
+    for (const line of lines) {
+        print(line);
+    }
+    exit(count > 0 ? 1 : 0);
+}
+let library = false;
+let tree = false;
+let first = 0;
+while (first < words.length && words[first].startsWith("-")) {
+    if (words[first] == "-lib") {
+        library = true;
+    } else if (words[first] == "-tree") {
+        tree = true;
+    } else {
+        break;
+    }
+    first += 1;
+}
+
+if (words.length == 2 && words[0] == "check") {
+    let lines, failed = readerChecks(words[1]);
+    for (const line of lines) {
+        print(line);
+    }
+    exit(failed > 0 ? 1 : 0);
+}
+
+if (words.length == 2 && words[0] == "-deep") {
+    let levels, bad = int(words[1]);
+    if (bad != none) {
+        print("tk -deep needs a whole number of levels, as in tk -deep 63");
+        exit(2);
+    }
+    let text = "let x = " + "f(".repeat(levels) + "1" + ")".repeat(levels) + ";\n" +
+               "{".repeat(levels) + "}".repeat(levels);
+    let read = readTinker(bytes(text), false);
+    print(`${levels} levels: ${read.problems.length} errors`);
+    if (read.problems.length > 0) {
+        print(`  ${read.problems[0].text}`);
+    }
+    exit(0);
+}
+
+if (first == words.length) {
+    print("usage: tk [-lib] [-tree] FILE...");
+    exit(2);
+}
+
+let status = 0;
+for (let i = first; i < words.length; i++) {
+    let text, err = readBytes(words[i]);
+    if (err != none) {
+        print(`${words[i]}: ${string(err)}`);
+        exit(2);
+    }
+    let lines, count = readReport(shortName(words[i]), text, library, tree);
+    for (const line of lines) {
+        print(line);
+    }
+    if (count > 0) {
+        status = 1;
+    }
+}
+exit(status);

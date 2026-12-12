@@ -200,9 +200,9 @@ static bool typed(const struct tk_node *n, int depth)
     }
     if (n->kind == N_CALL && n->a && !n->a->decl && !n->a->type) {
         /* a call's name: a function (decl) or a conversion like int(...) */
-        static const char *const conversions[] = { "int", "float", "string", "error" };
+        static const char *const conversions[] = { "int", "float", "string", "error", "bytes" };
         bool known = false;
-        for (usize i = 0; i < 4; i++)
+        for (usize i = 0; i < sizeof(conversions) / sizeof(conversions[0]); i++)
             known |= n->a->len == strlen(conversions[i]) && memcmp(n->a->text, conversions[i], n->a->len) == 0;
         if (!known)
             return false;

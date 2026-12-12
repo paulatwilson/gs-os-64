@@ -1,0 +1,16 @@
+bits, line 31, column 16: '&' works on whole numbers (int), not bool and bool: to join two bools, use &&
+bits, line 32, column 16: '|' works on whole numbers (int), not bool and bool: to join two bools, use ||
+bits, line 33, column 16: '^' works on whole numbers (int), not bool and bool: to ask if two bools differ, use !=
+bits, line 34, column 15: '&' works on whole numbers (int), not float and int: make a decimal whole first, as in int(x)
+bits, line 35, column 16: '|' works on whole numbers (int), not int and float: make a decimal whole first, as in int(x)
+bits, line 36, column 15: '^' works on whole numbers (int), not string and int
+bits, line 37, column 10: ~ turns over the bits of a whole number (int), and this is bool: to turn a bool round, use !
+bits, line 38, column 10: ~ turns over the bits of a whole number (int), and this is float: make a decimal whole first, as in int(x)
+bits, line 39, column 10: ~ turns over the bits of a whole number (int), and this is string
+bits, line 40, column 16: a shift moves 0 to 63 places, and this is 64
+bits, line 41, column 20: a shift moves 0 to 63 places, and this is -1
+bits, line 42, column 21: a shift moves 0 to 63 places, and this is 100
+bits, line 43, column 1: '|' works on whole numbers (int), not float and int: make a decimal whole first, as in int(x)
+bits, line 44, column 11: a shift moves 0 to 63 places, and this is 64
+bits, line 45, column 1: '&' works on whole numbers (int), not int and bool
+bits, line 46, column 17: '&' works on whole numbers (int), not int | none and int

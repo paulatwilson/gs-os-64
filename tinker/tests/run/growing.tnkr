@@ -1,0 +1,108 @@
+// Fast list growth: names = [...names, x] adds one item without copying
+// the list, when nothing else holds it. A shared list is still copied
+// first, so copies never see the change. The output must be exactly
+// growing.expected.
+
+function show(list: int[]): string {
+    return list.map((n) => { return `${n}`; }).join(", ");
+}
+
+// Copies made before stay as they were.
+let names: string[] = [];
+names = [...names, "Ann"];
+let before = names;
+names = [...names, "Bob"];
+names = [...names, "Cat", "Dan"];
+print(before.join(", "));
+print(names.join(", "));
+let after = names;
+names = [...names, ...before];
+print(after.join(", "));
+print(names.join(", "));
+
+// The list itself, read again inside its own new value.
+let counts = [10];
+counts = [...counts, counts.length, counts[0] + 1];
+print(show(counts));
+
+// A function that changes the list while the new one is made: as in
+// JavaScript, ...log is read first, so its change is lost.
+let log: string[] = [];
+function note(): string {
+    log = [...log, "inside"];
+    return "outside";
+}
+log = [...log, "first"];
+log = [...log, note()];
+print(log.join(", "));
+
+// Arrows that see the list, inside a function.
+function collect(n: int): int[] {
+    let seen: int[] = [];
+    let add = (x: int) => {
+        seen = [...seen, x * x];
+    };
+    for (let i = 1; i <= n; i++) {
+        add(i);
+    }
+    let kept = seen;
+    add(100);
+    print(kept.length);
+    return seen;
+}
+print(show(collect(5)));
+
+// An input, grown inside a function: the caller's list is unchanged.
+function more(list: int[], x: int): int[] {
+    list = [...list, x];
+    return list;
+}
+let small = [1, 2];
+let bigger = more(small, 3);
+print(`${small.length} ${bigger.length}`);
+
+// Lists of lists, records, decimals, and maybe-none items.
+let rows: int[][] = [];
+for (let r = 0; r < 3; r++) {
+    let row: int[] = [];
+    for (let c = 0; c <= r; c++) {
+        row = [...row, r * 10 + c];
+    }
+    rows = [...rows, row];
+}
+print(rows.map((row) => { return show(row); }).join(" / "));
+type Spot = { x: int; y: int; };
+let spots: Spot[] = [];
+spots = [...spots, { x: 1, y: 2 }];
+spots = [...spots, { x: 3, y: 4 }];
+print(`${spots.length} ${spots[1].x + spots[1].y}`);
+let halves: float[] = [];
+halves = [...halves, 0.5, 1];
+print(halves.length);
+let words = ["a", "b"];
+let maybe: (string | none)[] = [...words, none];
+maybe = [...maybe, "c"];
+print(maybe.length);
+
+// A million items, one at a time.
+let many: int[] = [];
+for (let i = 0; i < 1000000; i++) {
+    many = [...many, i];
+}
+let total = 0;
+for (const n of many) {
+    total += n;
+}
+print(`${many.length} items, adding up to ${total}`);
+
+// Leak loop: 300,000 rounds, each growing a list of 10 new 1 KB strings
+// one at a time, then dropping it.
+let made = 0;
+for (let round = 0; round < 300000; round++) {
+    let texts: string[] = [];
+    for (let i = 0; i < 10; i++) {
+        texts = [...texts, `${round}`.padEnd(1000, ".")];
+    }
+    made += texts.length;
+}
+print(`${made} strings made and given up`);

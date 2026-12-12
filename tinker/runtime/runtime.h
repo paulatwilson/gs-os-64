@@ -34,6 +34,8 @@ enum tk_shape_kind {
     TK_SHAPE_FUNCTION,
     TK_SHAPE_BOX,
     TK_SHAPE_HANDLE,
+    TK_SHAPE_BYTES,
+    TK_SHAPE_MAP,               /* parts[0]: the keys' shape, parts[1]: the values' */
 };
 struct tk_shape {
     i64 kind;
@@ -41,7 +43,7 @@ struct tk_shape {
     const struct tk_shape *parts[];
 };
 extern const struct tk_shape tk_rt_shape_string, tk_rt_shape_float, tk_rt_shape_function, tk_rt_shape_box,
-    tk_rt_shape_strings, tk_rt_shape_handle;
+    tk_rt_shape_strings, tk_rt_shape_handle, tk_rt_shape_bytes;
 
 /* A thing made in C (a type made in C: `export type Path;` in a Tinkle
  * file), counted as Tinker's own values are. C keeps the thing itself,
@@ -87,6 +89,39 @@ struct tk_list {
 
 #define TK_LIST_LEN   16        /* offsets, for code made by gen.c */
 #define TK_LIST_ITEMS 24
+
+/* Bytes: a list of 0 to 255, kept one byte each (Paul's choice A, 12 Dec
+ * 2026), counted and copied on change as a list is. Laid out as a string
+ * is, less the 0 at the end. */
+struct tk_bytes {
+    i64 count;
+    const struct tk_shape *shape;   /* &tk_rt_shape_bytes */
+    i64 len;
+    u8 bytes[];
+};
+
+#define TK_BYTES_LEN   16       /* offsets, for code made by gen.c */
+#define TK_BYTES_ITEMS 24
+
+/* A map, Map<K, V> (Paul's choices, 12 Dec 2026): a value, counted and
+ * copied on change as a list is, keys strings or ints. Its entries are
+ * kept in the order their keys were first added (keys() gives them so,
+ * as JavaScript's Map), with a table of where each key is, by its hash.
+ * Its shape's parts: the keys' shape (a string's, or NULL for ints), the
+ * values', then a list of each, for keys() and values(). */
+struct tk_entry {
+    i64 key, value;
+    u64 hash;
+};
+struct tk_map {
+    i64 count;
+    const struct tk_shape *shape;   /* TK_SHAPE_MAP */
+    i64 len;                        /* how many keys */
+    i64 room;                       /* entries there's room for */
+    struct tk_entry *entries;
+    i64 slots;                      /* the table's size, a power of two, at least twice len */
+    i64 *table;                     /* each an entry's place + 1, or 0 for none */
+};
 
 /* A record: counted like a list, its fields 8 bytes each, in the order
  * of their names (so two records with the same fields are laid out alike,
@@ -165,6 +200,8 @@ enum tk_stop_why {
     TK_STOP_NOT_A_VOICE,        /* a Voice with a number out of range */
     TK_STOP_NOT_A_SONG,         /* a Song whose tempo, times, notes or parts MIDI can't hold */
     TK_STOP_TWO_SEARCHES,       /* a second search box over one list */
+    TK_STOP_SHIFT,              /* a << >> or >>> by less than 0 or more than 63 places */
+    TK_STOP_NOT_A_BYTE,         /* a byte set to less than 0 or more than 255 */
 };
 
 /* A window's canvas (Ink.tnkl's Canvas): Ink's canvas while the window
@@ -253,6 +290,7 @@ extern void (*tk_rt_debug_crashed)(const char *file, i64 line);
 struct tk_list *tk_rt_list_new(const struct tk_shape *shape, i64 len);   /* len empty items, to fill */
 struct tk_list *tk_rt_list_add(struct tk_list *l, i64 item);     /* [...l, item] */
 struct tk_list *tk_rt_list_concat(struct tk_list *a, struct tk_list *b);    /* [...a, ...b] */
+struct tk_list *tk_rt_list_take(struct tk_list *l, struct tk_list **place);    /* v = [...v, x]: v lets go */
 i64 tk_rt_list_get(struct tk_list *l, i64 i);                   /* l[i]; outside stops */
 struct tk_list *tk_rt_list_with(struct tk_list *l, i64 i, i64 item);      /* l.with(i, item) */
 i64 *tk_rt_list_slot(struct tk_list **holder, i64 i);    /* where l[i] is kept, *holder held only there */
@@ -260,6 +298,38 @@ struct tk_list *tk_rt_list_spliced(struct tk_list *l, i64 start, i64 skip, struc
 i64 tk_rt_list_length(struct tk_list *l);
 i64 tk_rt_equal(void *a, void *b);      /* lists and records, item by item */
 bool tk_rt_same(i64 a, i64 b, const struct tk_shape *shape);     /* without taking references */
+
+/* Bytes, in bytes.c, as lists are: they take their values' references.
+ * A byte going in that isn't 0 to 255 stops (TK_STOP_NOT_A_BYTE). */
+struct tk_bytes *tk_rt_bytes_new(i64 len);                          /* len zeros */
+struct tk_bytes *tk_rt_bytes_put(struct tk_bytes *b, i64 i, i64 x);  /* b[i] = x, b held only here */
+struct tk_bytes *tk_rt_bytes_add(struct tk_bytes *b, i64 x);         /* [...b, x] */
+struct tk_bytes *tk_rt_bytes_concat(struct tk_bytes *a, struct tk_bytes *b);   /* [...a, ...b] */
+struct tk_bytes *tk_rt_bytes_take(struct tk_bytes *b, struct tk_bytes **place);  /* b = [...b, x]: b lets go */
+i64 tk_rt_bytes_get(struct tk_bytes *b, i64 i);                     /* b[i]; outside stops */
+i64 tk_rt_bytes_length(struct tk_bytes *b);
+u8 *tk_rt_bytes_slot(struct tk_bytes **holder, i64 i);    /* where b[i] is kept, *holder held only there */
+i64 tk_rt_bytes_includes(struct tk_bytes *b, i64 x, i64 given);
+i64 tk_rt_bytes_indexOf(struct tk_bytes *b, i64 x, i64 given);
+struct tk_bytes *tk_rt_bytes_slice(struct tk_bytes *b, i64 start, i64 end, i64 given);
+struct tk_bytes *tk_rt_bytes_with(struct tk_bytes *b, i64 i, i64 x, i64 given);
+struct tk_bytes *tk_rt_bytes_text(struct tk_string *s);     /* bytes(s): its UTF-8 */
+struct tk_string *tk_rt_text_bytes(struct tk_bytes *b);     /* string(b): bad bytes as U+FFFD */
+struct tk_two tinker_readBytes(struct tk_string *name);     /* bytes, error */
+struct tk_string *tinker_writeBytes(struct tk_string *name, struct tk_bytes *b);   /* error */
+
+/* Maps, in maps.c. They take their values' references, keys' too. */
+struct tk_map *tk_rt_map_new(const struct tk_shape *shape);         /* empty */
+struct tk_two tk_rt_map_get(struct tk_map *m, i64 key);    /* m[k]: its value (a reference), and 1 if there */
+i64 *tk_rt_map_slot(struct tk_map **holder, i64 key, i64 empty);    /* where m[k] is kept, added holding empty
+                                                                      * if it isn't there; *holder held only there */
+i64 tk_rt_map_size(struct tk_map *m);
+i64 tk_rt_map_has(struct tk_map *m, i64 key, i64 given);
+struct tk_list *tk_rt_map_keys(struct tk_map *m, i64 given);       /* in the order added */
+struct tk_list *tk_rt_map_values(struct tk_map *m, i64 given);
+struct tk_map *tk_rt_map_without(struct tk_map *m, i64 key, i64 given);
+bool tk_rt_map_same(const struct tk_map *a, const struct tk_map *b);    /* the same keys and values */
+void tk_rt_free_map(struct tk_map *m);
 
 /* Records, in records.c. */
 struct tk_record *tk_rt_record_new(const struct tk_shape *shape);      /* every field empty (0) */
@@ -307,5 +377,7 @@ double tinker_tan(double x);
 double tinker_atan2(double y, double x);
 double tinker_log(double x);
 double tinker_exp(double x);
+i64 tinker_floatBits(double x);
+double tinker_bitsFloat(i64 bits);
 
 #endif

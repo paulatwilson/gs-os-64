@@ -1,0 +1,457 @@
+// Checking types: the checker's face (tinker/check.c's passes, written
+// again in Tinker). Three passes over every file (the program, the
+// built-in Tinkle file and everything imported):
+//   1. collect: each file's top-level names, and its imports, loading
+//      and reading each Tinkle file once;
+//   2. signatures: what every type stands for, and every function's
+//      inputs and outputs, so they can be used from anywhere;
+//   3. bodies: each file from top to bottom, Tinkle files before the
+//      files that import them (checker/body).
+// After a mistake a value's type is tBad, which fits anything, so one
+// slip gives one message.
+
+import { blankNode } from "reader/nodes";
+import { readInto } from "reader/reader";
+import {
+    Checker, Mistake, SymKind, deepest, tBad, newChecker, fail, nameOf, newType, typeWords
+} from "checker/types";
+import { newSym, findIn, writtenType, outputTypes, functionType } from "checker/names";
+import { declaration } from "checker/setting";
+import { statement, checkFunction } from "checker/statements";
+
+// A Tinker file's text: `name` for messages, `key` to tell two files
+// apart, `folder` where its own imports are looked for first.
+export type Source = {
+    name: string;
+    key: string;
+    folder: string;
+    text: bytes;
+    library: bool;
+};
+
+// ---- Files ----
+
+// A path tidied, so two spellings of one file are the same key: no ./,
+// and a folder followed by .. taken out.
+function tidyPath(path: string): string {
+    let parts: string[] = [];
+    for (const part of path.split("/")) {
+        if (part == "." && parts.length > 0) {
+            continue;
+        }
+        if (part == ".." && parts.length > 0 && parts[parts.length - 1] != ".." && parts[parts.length - 1] != "") {
+            parts = parts.slice(0, parts.length - 1);
+            continue;
+        }
+        parts = [...parts, part];
+    }
+    return parts.join("/");
+}
+
+// The file at `path` as a source, or false if it can't be read. Its name
+// is its own, without folder or ending.
+export function readSource(path: string): Source, bool {
+    let text, err = readBytes(path);
+    if (err != none) {
+        return { name: "", key: "", folder: "", text: [], library: false }, false;
+    }
+    let parts = path.split("/");
+    let base = parts[parts.length - 1];
+    let folder = ".";
+    if (parts.length > 1) {
+        folder = parts.slice(0, parts.length - 1).join("/");
+    }
+    let name = base;
+    let library = false;
+    let pieces = base.split(".");
+    if (pieces.length > 1) {
+        name = pieces.slice(0, pieces.length - 1).join(".");
+        library = pieces[pieces.length - 1] == "tnkl";
+    }
+    return { name, key: tidyPath(path), folder, text, library }, true;
+}
+
+// Find the Tinkle file `name`, imported by a file in `folder`: in that
+// folder, then in each library folder in turn. Or why not.
+function find(c: Checker, folder: string, name: string): Source, string {
+    let places = [folder, ...c.libs];
+    for (const place of places) {
+        for (const ending of ["tnkl", "tnkr"]) {
+            let src, ok = readSource(`${place}/${name}.${ending}`);
+            if (ok) {
+                return src, "";
+            }
+        }
+    }
+    let missing: Source = { name: "", key: "", folder: "", text: [], library: false };
+    return missing, `can't find the Tinkle file ${name} (looked in its own folder and the libraries)`;
+}
+
+// A file read, once: its module. Its reading mistakes are kept.
+function load(c: Checker, src: Source): Checker, int {
+    for (let i = 0; i < c.modules.length; i++) {
+        if (c.modules[i].key == src.key) {
+            return c, i;
+        }
+    }
+    let nodes = c.nodes;
+    c.nodes = [];
+    let tree = readInto(nodes, src.text, src.library);
+    c.nodes = tree.nodes;
+    let m = c.modules.length;
+    c.modules = [...c.modules, {
+        name: src.name, key: src.key, folder: src.folder, library: src.library, program: tree.program,
+        problems: tree.problems.length, top: [], imports: [], stage: "new",
+    }];
+    for (const e of tree.problems) {
+        c.mistakes = [...c.mistakes, { module: m, line: e.line, col: e.col, text: e.text }];
+    }
+    return c, m;
+}
+
+// ---- Pass 1: collecting names, and loading what's imported ----
+
+function addTop(c: Checker, m: int, s: int): Checker {
+    let name = c.syms[s].name;
+    let old = findIn(c, c.modules[m].top, name);
+    let was = c.mod;
+    c.mod = m;
+    let at = c.syms[s].node;
+    if (old >= 0) {
+        c = fail(c, at, `${nameOf(c, at)} is already defined on line ${c.nodes[c.syms[old].node].line}`);
+    } else if (c.builtin >= 0 && m != c.builtin && findIn(c, c.modules[c.builtin].top, name) >= 0) {
+        c = fail(c, at, `${nameOf(c, at)} is one of Tinker's built-in names`);
+    }
+    c.mod = was;
+    c.modules[m].top = [...c.modules[m].top, s];
+    return c;
+}
+
+// Is this a name Tinker can import: names and folders split by /, with
+// no empty part, no . or .., and not starting at the top (project.c).
+function importNameOk(name: string): bool {
+    if (name == "" || name.startsWith("/")) {
+        return false;
+    }
+    for (const part of name.split("/")) {
+        if (part == "" || part == "." || part == "..") {
+            return false;
+        }
+    }
+    return true;
+}
+
+function collectImport(c: Checker, m: int, imp: int): Checker {
+    let name = c.nodes[imp].text;
+    if (!importNameOk(name)) {
+        c = fail(c, imp, `${name} isn't a name Tinker can import: use names and folders split by /, like ship/ship`);
+        return c;
+    }
+    let src, why = find(c, c.modules[m].folder, name);
+    if (why != "") {
+        c = fail(c, imp, why);
+        return c;
+    }
+    if (!src.library) {
+        c = fail(c, imp, `${src.name} is a program (TNKR), not a Tinkle file (TNKL)`);
+        return c;
+    }
+    let lib = 0;
+    c, lib = load(c, src);
+    if (c.modules[lib].stage == "new") {
+        c = collect(c, lib);
+    }
+    for (const n of c.nodes[imp].items) {
+        if (n == 0 || c.nodes[n].text == "") {
+            continue;                           // the reader has said why
+        }
+        let text = c.nodes[n].text;
+        let s = findIn(c, c.modules[lib].top, text);
+        if (s < 0 || !c.syms[s].exported) {
+            if (s >= 0) {
+                c = fail(c, n, `${nameOf(c, n)} isn't exported by ${c.modules[lib].name}`);
+            } else {
+                c = fail(c, n, `${nameOf(c, n)} isn't in ${c.modules[lib].name}`);
+            }
+            continue;
+        }
+        let twice = findIn(c, c.modules[m].top, text) >= 0 || findIn(c, c.modules[m].imports, text) >= 0;
+        if (twice) {
+            c = fail(c, n, `${nameOf(c, n)} is already defined in this file`);
+            continue;
+        }
+        c.modules[m].imports = [...c.modules[m].imports, s];
+        c.nodes[n].decl = c.syms[s].node;
+    }
+    return c;
+}
+
+function collect(c: Checker, m: int): Checker {
+    c.modules[m].stage = "collected";
+    let was = c.mod;
+    c.mod = m;
+    let items = c.nodes[c.modules[m].program].items;
+    for (const n of items) {
+        if (n == 0) {
+            continue;
+        }
+        let kind = c.nodes[n].kind;
+        if ((kind == "function" || kind == "type") && c.nodes[n].text == "") {
+            continue;
+        }
+        let s = 0;
+        if (kind == "function" || kind == "type") {
+            let sk: SymKind = "type";
+            if (kind == "function") {
+                sk = "func";
+            }
+            c, s = newSym(c, sk, n);
+            c.syms[s].exported = c.nodes[n].exported;
+            if (kind == "type") {
+                let t = 0;
+                c, t = newType(c, "named");
+                c.types[t].text = c.nodes[n].text;
+                c.types[t].def = n;
+                c.syms[s].type = t;
+            }
+            c = addTop(c, m, s);
+        } else if (kind == "let" || kind == "const") {
+            // Known from the start, so a use too early gets a clear
+            // message; usable only once its let is passed.
+            for (const v of c.nodes[n].items) {
+                if (v == 0 || c.nodes[v].text == "") {
+                    continue;
+                }
+                let sk: SymKind = "const";
+                if (kind == "let") {
+                    sk = "var";
+                }
+                c, s = newSym(c, sk, v);
+                c.syms[s].exported = c.nodes[n].exported;
+                c = addTop(c, m, s);
+            }
+        }
+    }
+    for (const n of items) {
+        if (n != 0 && c.nodes[n].kind == "import" && c.nodes[n].value == 1) {
+            c = collectImport(c, m, n);
+        }
+    }
+    c.mod = was;
+    return c;
+}
+
+// ---- Pass 2: what each type stands for, and each function's signature ----
+
+// Is this type made of itself with nothing in between, as in
+// type A = B | int; type B = A;? (Inside a list or a record is fine.)
+function bareLoop(c: Checker, t: int, start: int, depth: int): bool {
+    if (depth > deepest) {
+        return true;
+    }
+    let ty = c.types[t];
+    if (ty.kind == "named") {
+        return t == start || (ty.of != 0 && bareLoop(c, ty.of, start, depth + 1));
+    }
+    if (ty.kind == "union") {
+        for (const item of ty.items) {
+            if (bareLoop(c, item, start, depth + 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// The names at a file's top, newest first, as check.c goes through them.
+function newestFirst(list: int[]): int[] {
+    return list.toReversed();
+}
+
+function sign(c: Checker, m: int): Checker {
+    if (c.modules[m].stage != "collected") {
+        return c;
+    }
+    c.modules[m].stage = "signed";
+    let was = c.mod;
+    c.mod = m;
+    let top = newestFirst(c.modules[m].top);
+    for (const s of top) {
+        let node = c.syms[s].node;
+        if (c.syms[s].kind != "type") {
+            continue;
+        }
+        let of = 0;
+        if (c.nodes[node].external) {               // type Window; made in C
+            c, of = newType(c, "handle");
+            c.types[of].text = c.nodes[node].text;
+        } else {
+            c, of = writtenType(c, c.nodes[node].a);
+        }
+        c.types[c.syms[s].type].of = of;
+    }
+    for (const s of top) {
+        let t = c.syms[s].type;
+        if (c.syms[s].kind == "type" && bareLoop(c, c.types[t].of, t, 0)) {
+            let at = c.syms[s].node;
+            c = fail(c, at, `type ${nameOf(c, at)} is made of itself: put it inside a list or a record`);
+            c.types[t].of = tBad;
+        }
+    }
+    for (const s of top) {
+        if (c.syms[s].kind != "func") {
+            continue;
+        }
+        let f = c.syms[s].node;
+        let vars = c.nodes[f].items;
+        let inputs: int[] = [];
+        for (const v of vars) {
+            c.printableAt = c.nodes[f].external ? c.nodes[v].a : 0;
+            let input = 0;
+            c, input = writtenType(c, c.nodes[v].a);
+            c.printableAt = 0;
+            c.nodes[v].type = input;
+            inputs = [...inputs, input];
+        }
+        let outputs: int[] = [];
+        c, outputs = outputTypes(c, c.nodes[f].more);
+        c.syms[s].inputs = inputs;
+        c.syms[s].outputs = outputs;
+        c.syms[s].hasOutputs = true;
+        let t = 0;
+        c, t = functionType(c, vars, inputs, outputs);
+        c.nodes[f].type = t;
+    }
+    c.mod = was;
+    return c;
+}
+
+// ---- Pass 3: a file from top to bottom, Tinkle files it imports first ----
+
+function checkModule(c: Checker, m: int): Checker {
+    if (c.modules[m].stage != "signed") {
+        return c;
+    }
+    c.modules[m].stage = "checking";
+    for (const s of newestFirst(c.modules[m].imports)) {
+        c = checkModule(c, c.syms[s].home);
+    }
+    let was = c.mod;
+    c.mod = m;
+    for (const n of c.nodes[c.modules[m].program].items) {
+        if (n == 0) {
+            continue;
+        }
+        let kind = c.nodes[n].kind;
+        if (kind == "function") {
+            c = checkFunction(c, n);
+        } else if (kind == "let" || kind == "const") {
+            c = declaration(c, n, true);
+        } else if (kind != "type" && kind != "import") {
+            c = statement(c, n);
+        }
+    }
+    c.modules[m].stage = "checked";
+    c.mod = was;
+    c.order = [...c.order, m];
+    return c;
+}
+
+// The mistakes in order: file by file as they were loaded, then down
+// each file. Insertion sort: there are few, and it keeps equal ones in order.
+function inOrder(list: Mistake[]): Mistake[] {
+    for (let i = 1; i < list.length; i++) {
+        let e = list[i];
+        let j = i;
+        while (j > 0 && (list[j - 1].module > e.module ||
+                         (list[j - 1].module == e.module && (list[j - 1].line > e.line ||
+                          (list[j - 1].line == e.line && list[j - 1].col > e.col))))) {
+            list[j] = list[j - 1];
+            j -= 1;
+        }
+        list[j] = e;
+    }
+    return list;
+}
+
+// Check a program (or a Tinkle file), with `builtin` as the built-in
+// Tinkle file, visible to every file without importing it. Imports are
+// looked for in the importing file's folder, then in each of `libs`.
+export function checkTinker(program: Source, builtin: Source, libs: string[]): Checker {
+    let c = newChecker([blankNode("none", 0, 0)], libs);
+    let b = 0;
+    c, b = load(c, builtin);
+    c.builtin = b;
+    c = collect(c, b);
+    let p = 0;
+    c, p = load(c, program);
+    if (c.modules[p].stage == "new") {          // it may be the built-in file itself
+        c = collect(c, p);
+    }
+    c.mod = p;
+    // Types only mean something once every file reads cleanly.
+    let clean = true;
+    for (const m of c.modules) {
+        clean = clean && m.problems == 0;
+    }
+    if (clean) {
+        for (let m = 0; m < c.modules.length; m++) {
+            c = sign(c, m);
+        }
+        for (let m = 0; m < c.modules.length; m++) {
+            c = checkModule(c, m);
+        }
+    }
+    c.mod = p;
+    c.mistakes = inOrder(c.mistakes);
+    return c;
+}
+
+// ---- What tk says ----
+
+// The type of every name a let, const, input or for sets, a line each,
+// as tkcheck -types lists them.
+function listTypes(c: Checker, n: int, depth: int, lines: string[]): string[] {
+    if (n == 0 || depth > 200) {
+        return lines;
+    }
+    let node = c.nodes[n];
+    let declares = node.kind == "let" || node.kind == "const";
+    if ((declares || node.kind == "function") && node.items.length > 0) {
+        for (const v of node.items) {
+            lines = [...lines, `line ${c.nodes[v].line}: ${c.nodes[v].text}: ${typeWords(c, c.nodes[v].type)}`];
+        }
+    }
+    if (node.kind == "for-of" && node.decl != 0) {
+        lines = [...lines, `line ${node.line}: ${node.text}: ${typeWords(c, c.nodes[node.decl].type)}`];
+    }
+    if (declares) {
+        return listTypes(c, node.b, depth + 1, lines);
+    }
+    for (const kid of [node.a, node.b, node.c, node.d]) {
+        lines = listTypes(c, kid, depth + 1, lines);
+    }
+    if (node.kind != "function") {
+        for (const item of node.items) {
+            lines = listTypes(c, item, depth + 1, lines);
+        }
+    }
+    return lines;
+}
+
+// What tk says about a program, a line at a time: each mistake as GS/OS's
+// tinker words it ("Notes, line 3, column 9: ..."), then with `withTypes`
+// the type of every name set. Also how many mistakes there were.
+export function checkReport(c: Checker, withTypes: bool): string[], int {
+    let lines: string[] = [];
+    for (const e of c.mistakes) {
+        lines = [...lines, `${c.modules[e.module].name}, line ${e.line}, column ${e.col}: ${e.text}`];
+    }
+    if (withTypes) {
+        let program = c.modules[c.mod].program;
+        for (const item of c.nodes[program].items) {
+            lines = listTypes(c, item, 0, lines);
+        }
+    }
+    return lines, c.mistakes.length;
+}

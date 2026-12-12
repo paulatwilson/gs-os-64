@@ -1,0 +1,194 @@
+// Reading operators (tinker/parse.c, written again in Tinker), with Pratt
+// parsing: each operator has a strength (binaryStrength), and a value
+// keeps taking operators at least as strong as the one it started under.
+// Then calls, fields and items after a value, and ! - ~ before one.
+
+import { Tok } from "reader/tokens";
+import { Parser, at, advance, node, failAt, expect, enter, leave, takeName } from "reader/state";
+import { binaryStrength, valueList, parsePrimary } from "reader/values";
+
+export function tokenWritten(p: Parser): string {
+    return string(p.lx.text.slice(p.t.at, p.t.at + p.t.len));
+}
+
+// Calls, fields and list items after a value: f(x), p.lives, list[0].
+function parsePostfix(p: Parser): Parser, int {
+    let v = 0;
+    let ok = false;
+    p, v = parsePrimary(p);
+    while (!p.quiet) {
+        let n = 0;
+        if (at(p, "(")) {
+            let args: int[] = [];
+            p, n = node(p, "call");
+            p = advance(p);
+            p, args = valueList(p, ")");
+            p.nodes[n].items = args;
+        } else if (at(p, "[")) {
+            p, n = node(p, "index");
+            p = advance(p);
+            let b = 0;
+            p, b = parseValue(p);
+            p.nodes[n].b = b;
+            p, ok = expect(p, "]", "");
+        } else if (at(p, ".") || at(p, "?.")) {
+            p, n = node(p, "member");
+            p.nodes[n].op = p.t.kind;
+            p = advance(p);
+            p, ok = takeName(p, n, true);
+        } else {
+            break;
+        }
+        p.nodes[n].a = v;
+        if (v != 0) {
+            p.nodes[n].line = p.nodes[v].line;
+            p.nodes[n].col = p.nodes[v].col;
+        }
+        v = n;
+    }
+    return p, v;
+}
+
+// ! - ~ and try in front of a value. Each one, and each ( ) inside, is a
+// level deeper.
+function parseUnary(p: Parser): Parser, int {
+    let ok = false;
+    p, ok = enter(p);
+    if (!ok) {
+        return p, 0;
+    }
+    let n = 0;
+    if (at(p, "!") || at(p, "-") || at(p, "~") || at(p, "try")) {
+        if (at(p, "try")) {
+            p, n = node(p, "try");
+        } else {
+            p, n = node(p, "unary");
+        }
+        p.nodes[n].op = p.t.kind;
+        p = advance(p);
+        let a = 0;
+        p, a = parseUnary(p);
+        p.nodes[n].a = a;
+    } else {
+        p, n = parsePostfix(p);
+    }
+    p = leave(p);
+    return p, n;
+}
+
+// Is node n an operator put together here (not in brackets) that's one of
+// these?
+function isBinary(p: Parser, n: int, ops: Tok[]): bool {
+    return n != 0 && p.nodes[n].kind == "binary" && ops.includes(p.nodes[n].op);
+}
+
+// ?? next to || or && needs brackets, as JavaScript says: which goes first
+// isn't clear. `left` and `right` are the sides made here, not in
+// brackets (or 0).
+function unclearMix(p: Parser, n: int, left: int, right: int): Parser {
+    let sides = [left, right];
+    for (const side of sides) {
+        if (isBinary(p, side, ["||", "&&"])) {
+            let op = "&&";
+            if (p.nodes[side].op == "||") {
+                op = "||";
+            }
+            p = failAt(p, p.nodes[n].line, p.nodes[n].col, `?? can't sit next to ${op} without brackets, as it isn't clear which goes first: write (a ?? b) ${op} c or a ?? (b ${op} c)`);
+        }
+    }
+    return p;
+}
+
+const comparisons: Tok[] = ["==", "!=", "<", "<=", ">", ">="];
+
+// & | and ^ are weaker than == and <, as in JavaScript, so flags & 4 == 0
+// reads as flags & (4 == 0). That's never right (bit operators take ints,
+// and a comparison gives a bool), so say how to write it.
+function weakerThanCompare(p: Parser, n: int, left: int, right: int): Parser {
+    let op = p.nodes[n].op;
+    if (isBinary(p, right, comparisons)) {
+        let cmp = p.nodes[right].op;
+        p = failAt(p, p.nodes[n].line, p.nodes[n].col, `${cmp} is worked out before ${op}, so a ${op} b ${cmp} c means a ${op} (b ${cmp} c): write (a ${op} b) ${cmp} c`);
+    } else if (isBinary(p, left, comparisons)) {
+        let cmp = p.nodes[left].op;
+        p = failAt(p, p.nodes[n].line, p.nodes[n].col, `${cmp} is worked out before ${op}, so a ${cmp} b ${op} c means (a ${cmp} b) ${op} c: write a ${cmp} (b ${op} c)`);
+    }
+    return p;
+}
+
+// Operators by strength (Pratt). Also gives back whether the value was put
+// together here, so isn't in brackets.
+function parseBinary(p: Parser, least: int): Parser, int, bool {
+    let left = 0;
+    p, left = parseUnary(p);
+    let leftBare = false;
+    let strength = binaryStrength(p.t.kind);
+    while (strength >= least && strength > 0) {
+        let n = 0;
+        p, n = node(p, "binary");
+        let op = p.t.kind;
+        p.nodes[n].op = op;
+        p = advance(p);
+        p.nodes[n].a = left;
+        let right = 0;
+        let rightBare = false;
+        p, right, rightBare = parseBinary(p, strength + 1);
+        p.nodes[n].b = right;
+        let bareLeft = 0;
+        let bareRight = 0;
+        if (leftBare) {
+            bareLeft = left;
+        }
+        if (rightBare) {
+            bareRight = right;
+        }
+        if (op == "??") {
+            p = unclearMix(p, n, bareLeft, bareRight);
+        }
+        if (op == "&" || op == "|" || op == "^") {
+            p = weakerThanCompare(p, n, bareLeft, bareRight);
+        }
+        left = n;
+        leftBare = true;
+        strength = binaryStrength(p.t.kind);
+    }
+    return p, left, leftBare;
+}
+
+// A value: operators, then a ? b : c, which takes the weakest hold, as in
+// JavaScript (cond ? a : b ? c : d chooses from the right).
+export function parseValue(p: Parser): Parser, int {
+    let v = 0;
+    let bare = false;
+    let ok = false;
+    p, v, bare = parseBinary(p, 1);
+    if (p.quiet || !at(p, "?")) {
+        return p, v;
+    }
+    p, ok = enter(p);
+    if (!ok) {
+        return p, v;
+    }
+    let n = 0;
+    p, n = node(p, "choose");
+    if (v != 0) {
+        p.nodes[n].line = p.nodes[v].line;
+        p.nodes[n].col = p.nodes[v].col;
+    }
+    p = advance(p);
+    p.nodes[n].a = v;
+    let colonEnds = p.colonEnds;
+    p.colonEnds = true;
+    let b = 0;
+    p, b = parseValue(p);
+    p.nodes[n].b = b;
+    p.colonEnds = colonEnds;
+    p, ok = expect(p, ":", " (a ? b : c chooses b when a is true, c when it's false)");
+    if (ok) {
+        let c = 0;
+        p, c = parseValue(p);
+        p.nodes[n].c = c;
+    }
+    p = leave(p);
+    return p, n;
+}

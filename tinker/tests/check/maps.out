@@ -1,0 +1,24 @@
+maps, line 43, column 13: a map's keys are string or int, not float
+maps, line 44, column 13: a map's keys are string or int, not bool
+maps, line 45, column 9: a Map needs its key and value types, as in Map<string, int>
+maps, line 46, column 9: a Map needs its key and value types, as in Map<string, int>
+maps, line 47, column 9: a Map needs its key and value types, as in Map<string, int>
+maps, line 48, column 9: int takes no types in < >: only Map does, as in Map<string, int>
+maps, line 49, column 6: a key of this map: expected string, not int
+maps, line 50, column 15: a value of this map: expected int, not "thirty"
+maps, line 51, column 15: w7: this may be none, and int can't be. Check first, as in if (x != none) { ... }
+maps, line 52, column 22: '+' works on numbers, not int | none and int: this may be none (as m[k] is, for a key that isn't there): give a value for none with ??, as in (x ?? 0)
+maps, line 53, column 1: a map has no function set: set a value with m[k] = v
+maps, line 54, column 10: a map has no function get: read a value with m[k], which is none if k isn't there
+maps, line 55, column 1: a map has no function delete: take a key out with m = m.without(k)
+maps, line 56, column 11: a map has no field length: how many keys it has is its size, as in m.size
+maps, line 57, column 1: .size can't be set
+maps, line 58, column 17: for ... of walks through a list, and this is a map: walk its keys or its values, as in for (const k of m.keys())
+maps, line 61, column 1: a value inside a map can't be changed where it is: copy it out, change the copy, then put it back with m[k] = copy
+maps, line 62, column 1: a value inside a map can't be changed where it is: copy it out, change the copy, then put it back with m[k] = copy
+maps, line 63, column 20: has's input: expected string, not int
+maps, line 64, column 32: w12: expected Map<string, string>, not Map<string, int>
+maps, line 65, column 16: a key of this map: expected int, not "7"
+maps, line 66, column 15: a map's value can't be set to none: to take the key out, use m = m.without(k)
+maps, line 67, column 14: a template shows numbers, bools and strings, not Map<string, int>
+maps, line 68, column 14: a map's keys are string or int, not (n: int) => int

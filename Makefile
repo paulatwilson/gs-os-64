@@ -344,7 +344,7 @@ $(addprefix $(TINKER_LIBS)/,$(TINKER_ARCHIVES)):
 	@for o in $^; do $(OBJCOPY) --strip-debug $$o $@-parts/$$(echo $$o | sed 's#$(BUILD)/user/##; s#/#_#g'); done
 	$(AR) rcs $@ $@-parts/*
 
-SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu history gsterm tidy nameupdate windowserver scrapserver logkeeper netserver endsession about stopnote
+SYSTEM_PROGS  := init musicshop bootscreen login loginwindow shell taskmenu history gsterm tidy nameupdate windowserver scrapserver logkeeper netserver bridge endsession about stopnote
 # The version (System/about): "major.minor" and the stage from VERSION, set
 # by hand when something big lands, then the build, the number of commits.
 # gs_version.h is written only when the version changes, so nothing else
@@ -396,7 +396,12 @@ SAVER_PROGS   := $(filter-out saver,$(basename $(notdir $(wildcard userland/save
 # does; the disk step copies its version, description and copyright.
 TINKER_APP_PROGS := workshop
 WORKSHOP := userland/apps/workshop
-USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS) $(SAVER_PROGS) $(TINKER_APP_PROGS))
+# Commands written in Tinker, each a Tinker project in userland/commands/NAME
+# (a folder, so the *.c wildcard above passes it by), built the same way.
+# tk is Tinker's compiler written in Tinker (tinker-spec, "Tinker in Tinker").
+TINKER_COMMAND_PROGS := tk
+TK := userland/commands/tk
+USER_BINS := $(patsubst %,$(BUILD)/programs/%,$(SYSTEM_PROGS) $(COMMAND_PROGS) $(APP_PROGS) $(SAVER_PROGS) $(TINKER_APP_PROGS) $(TINKER_COMMAND_PROGS))
 TKBUILD := $(BUILD)/tools/tkbuild
 $(TKBUILD): tinker/tests/tkbuild.c $(wildcard tinker/*.c tinker/*.h)
 	@mkdir -p $(dir $@)
@@ -407,6 +412,11 @@ $(BUILD)/programs/workshop: $(WORKSHOP)/project.info $(shell find $(WORKSHOP)/so
 	@mkdir -p $(dir $@)
 	$(TKBUILD) -same -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/lib -libs $(TINKER_LIBS) \
 	  -info $@.info -o $@ -project $(CURDIR)/$(WORKSHOP)
+$(BUILD)/programs/tk: $(TK)/project.info $(shell find $(TK)/source -name '*.tnk[rl]') \
+  $(wildcard tinker/lib/*.tnkl) $(TKBUILD) $(TINKER_PACKAGE_LIBS)
+	@mkdir -p $(dir $@)
+	$(TKBUILD) -same -builtin $(CURDIR)/tinker/lib/Tinker.tnkl -lib $(CURDIR)/tinker/lib -libs $(TINKER_LIBS) \
+	  -info $@.info -o $@ -project $(CURDIR)/$(TK)
 
 $(BUILD)/user/%.c.o: %.c $(USER_HEADERS)
 	@mkdir -p $(dir $@)
@@ -498,6 +508,8 @@ $(MKVOL): $(MKVOL_SRCS) common/include/gsfs.h common/include/gsfs_format.h \
 # its name has a space, so make is only told about Ada.64.
 # Files for everyone, in /Common (BASIC programs and the like).
 COMMON_FILES := $(wildcard disk/common/*)
+# Tinker Workshop's own source, for Common/Tinker/Workshop.
+WORKSHOP_SOURCE_FILES := $(shell cd $(WORKSHOP) && find project.info source assets -type f ! -name .DS_Store)
 
 # Keyboard layouts (JSON): each goes on the disk under its own "name".
 KEYBOARDS := $(wildcard disk/keyboards/*.json)
@@ -531,7 +543,7 @@ $(BUILD)/voxbox/Words: tools/voxbox/words.py userland/third_party/britfone/britf
 TINKER_TEMPLATE_DIRS := $(sort $(patsubst tinker/templates/%,%,$(shell find tinker/templates -mindepth 1 -type d)))
 TINKER_TEMPLATE_FILES := $(patsubst tinker/templates/%,%,$(shell find tinker/templates -mindepth 2 -type f))
 
-$(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix tinker/templates/,$(TINKER_TEMPLATE_FILES)) userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(TIME_ZONES) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt $(BUILD)/voxbox/Words disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
+$(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix $(WORKSHOP)/,$(WORKSHOP_SOURCE_FILES)) $(addprefix tinker/templates/,$(TINKER_TEMPLATE_FILES)) userland/beagle/res/Messages $(TINKER_PACKAGE_LIBS) $(wildcard tinker/lib/*.tnkl) $(TIME_ZONES) $(wildcard disk/foxcroft/rooms/*.txt) $(wildcard disk/foxcroft/pictures/*.svg) docs/designs/foxcroft-icon.svg $(FOXCROFT_SOUNDS) $(wildcard disk/backgrounds/*.svg) $(wildcard disk/ratbags/*.txt) $(wildcard disk/ratbags/sprites/*.svg) $(wildcard disk/rexrocket/*.txt) $(wildcard disk/rexrocket/sprites/*.svg) $(wildcard disk/rexrocket/pictures/*.svg) $(wildcard disk/rexrocket/music/*.mid) $(wildcard disk/*/music/*.mid) docs/designs/rexrocket-icon.svg docs/designs/ratbags-icon.svg docs/designs/oceanus-icon.svg $(KERNEL) $(MKVOL) $(USER_BINS) disk/readme.txt $(BUILD)/voxbox/Words disk/file-types.txt $(BUILD)/fonts/Ada.64.ttf $(BUILD)/Licences.txt $(BUILD)/licences/jsbasic.txt disk/about/scout.svg \
          $(BUILD)/sounds/Startup.wav $(RATBAGS_SOUNDS) $(BASTARDCAT_SOUNDS) $(wildcard disk/bastardcat/sprites/*.svg) $(BUILD)/pictures/ok $(KEYBOARDS) disk/themes/keycap-controls.svg $(COMMON_FILES) $(ICONS)
 	@if [ ! -f $(DISK) ]; then \
 	  echo "Making a new disk image: $(DISK)"; \
@@ -630,6 +642,9 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix tinker/templates/,$(T
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/logkeeper System/Startup/logkeeper SYS
 	@# netserver, TCP/IP (docs/network-spec.md): started as the system.
 	@$(MKVOL) add $(DISK) $(BUILD)/programs/netserver System/Startup/netserver SYS
+	@# GS/Bridge, the link to the host computer (docs/bridge-spec.md):
+	@# started as the system; with no host channel it ends at once.
+	@$(MKVOL) add $(DISK) $(BUILD)/programs/bridge System/Startup/bridge SYS
 	@$(MKVOL) crash-area $(DISK)
 	@# System/names was renamed nameupdate in names step 8 (the names
 	@# command has that name now); take the old one off older disks.
@@ -653,6 +668,18 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix tinker/templates/,$(T
 	  done && \
 	  v="$$(sed -n "s/^ \*   rights = //p" $$src | head -1)"; \
 	  $(MKVOL) setting $(DISK) System/Commands/$$c rights "$$v" || exit 1; \
+	  $(MKVOL) lock $(DISK) System/Commands/$$c/$$c || exit 1; \
+	done
+	@# Commands written in Tinker: each package's description, version and
+	@# copyright from its project.info (the package.info tkbuild -info made).
+	@for c in $(TINKER_COMMAND_PROGS); do \
+	  d="$$(sed -n 's/^description = //p' $(BUILD)/programs/$$c.info)"; \
+	  $(MKVOL) app $(DISK) System/Commands/$$c $(BUILD)/programs/$$c $$c "" "$$d" && \
+	  for k in version copyright; do \
+	    v=$$(sed -n "s/^$$k = //p" $(BUILD)/programs/$$c.info); \
+	    [ -z "$$v" ] || $(MKVOL) setting $(DISK) System/Commands/$$c $$k "$$v" || exit 1; \
+	  done && \
+	  $(MKVOL) setting $(DISK) System/Commands/$$c rights "" && \
 	  $(MKVOL) lock $(DISK) System/Commands/$$c/$$c || exit 1; \
 	done
 	@# Tinker's libraries, inside its own package (see TINKER_LIBS).
@@ -841,8 +868,25 @@ $(DISK_STAMP): disk/icons/app-circuitstack.svg $(addprefix tinker/templates/,$(T
 	  $(MKVOL) add $(DISK) "$$f" "Common/$$n" auto && \
 	  $(MKVOL) access $(DISK) "Common/$$n" "CRUD- -R--- -R---" || exit 1; \
 	done
+	@# Tinker Workshop's own source, a Tinker project, for everyone to
+	@# read, copy and play with (Paul's choice, 12 Dec 2026). Each file is
+	@# locked, so nobody writes over it, admins included; a copy isn't
+	@# locked. Tinker files lose their ending.
+	@$(MKVOL) folder $(DISK) Common/Tinker
+	@$(MKVOL) access $(DISK) Common/Tinker "CRUD- -R--- -R---"
+	@for d in . $$(cd $(WORKSHOP) && find source assets -type d); do \
+	  p="Common/Tinker/Workshop"; [ "$$d" = . ] || p="$$p/$$d"; \
+	  $(MKVOL) folder $(DISK) "$$p" && $(MKVOL) access $(DISK) "$$p" "CRUD- -R--- -R---" >/dev/null || exit 1; \
+	done
+	@for f in $(WORKSHOP_SOURCE_FILES); do \
+	  g="$$f"; case "$$f" in \
+	    *.tnkr) t=TNKR; g="$${f%.tnkr}";; *.tnkl) t=TNKL; g="$${f%.tnkl}";; *) t=auto;; esac; \
+	  $(MKVOL) add $(DISK) "$(WORKSHOP)/$$f" "Common/Tinker/Workshop/$$g" $$t >/dev/null && \
+	  $(MKVOL) access $(DISK) "Common/Tinker/Workshop/$$g" "CRUD- -R--- -R---" >/dev/null && \
+	  $(MKVOL) lock $(DISK) "Common/Tinker/Workshop/$$g" || exit 1; \
+	done
 	@$(MKVOL) names $(DISK)
-	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Little Foxcroft, Oceanus and Rex Rocket apps, and System/Names"
+	@echo "Disk updated: kernel, system programs, File Types, keyboard layouts, fonts, the startup chime, the people's pictures, desktop pictures, $(words $(SAVER_PROGS)) screen savers, $(words $(COMMAND_PROGS) $(TINKER_COMMAND_PROGS)) commands (packages, locked), the Defrag, GS Edit, GS BASIC, System Settings, Task Manager, Log Viewer, Solitaire, Ratbags, Little Foxcroft, Oceanus and Rex Rocket apps, and System/Names"
 	@touch $@
 
 # The emulated CPU is a Cortex-A76 (ARMv8.2), which has PAN. The code itself
@@ -1002,18 +1046,23 @@ ifeq ($(HOST_SHARE),1)
 HOST_EXCHANGE := $(BUILD)/tools/host-exchange
 $(HOST_EXCHANGE): tools/host-exchange.m
 	@mkdir -p $(dir $@)
-	$(HOSTCC) -O2 -Wall -Wextra -fobjc-arc -framework Foundation $< -o $@
+	$(HOSTCC) -O2 -Wall -Wextra -fobjc-arc -framework Foundation -framework AppKit $< -o $@
 endif
 endif
 endif
 
+# Each start puts the Mac's Tinker projects (tinker/games) on the disk:
+# tools/sync-projects.sh.
 run: $(LOADER_BIN) $(DISK) $(HOST_EXCHANGE)
+	tools/sync-projects.sh $(DISK)
 	$(HOST_EXCHANGE) $(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -bios $(LOADER_BIN)
 
 run-text: $(LOADER_BIN) $(DISK)
+	tools/sync-projects.sh $(DISK)
 	$(QEMU) $(QEMU_FLAGS) $(QEMU_TEXT) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -bios $(LOADER_BIN)
 
 run-kernel: $(KERNEL) $(DISK) $(HOST_EXCHANGE)
+	tools/sync-projects.sh $(DISK)
 	$(HOST_EXCHANGE) $(QEMU) $(QEMU_FLAGS) $(QEMU_SCREEN) $(QEMU_EXCHANGE) $(QEMU_EXTRA) -kernel $(KERNEL)
 
 new-disk:

@@ -1,0 +1,104 @@
+// tk's checks: it must read every file exactly as the C reader does, and
+// check types exactly as the C checker does. tk check LIST reads a list
+// of files, one a line, each
+//   SOURCE|EXPECTED|program        read as a program, tree and mistakes
+//   SOURCE|EXPECTED|library        read as a library (Tinkle file)
+//   SOURCE|EXPECTED|types|BUILTIN|LIB...
+//                                  checked, with its types: BUILTIN the
+//                                  built-in Tinkle file, LIB the folders
+//                                  imports are looked for in (split by |)
+// where EXPECTED is what the C reader or checker printed for SOURCE
+// (tkparse -tree or tkcheck -types, on the Mac: tools/tests/tk-reader.sh
+// and tk-checker.sh make them). Each line of the answer starts ok or FAIL.
+
+import { readReport } from "reader/reader";
+import { readSource, checkTinker, checkReport } from "checker/checker";
+
+// The file's name as messages give it: its last part, less any .ending.
+export function shortName(path: string): string {
+    let parts = path.split("/");
+    let name = parts[parts.length - 1];
+    let pieces = name.split(".");
+    if (pieces.length > 1) {
+        return pieces.slice(0, pieces.length - 1).join(".");
+    }
+    return name;
+}
+
+// A line of text shown in a message: up to 60 characters of it.
+function shownLine(line: string): string {
+    if (line.length > 60) {
+        return `"${line.slice(0, 60)}..."`;
+    }
+    return `"${line}"`;
+}
+
+// Every file in the list read and compared, a line each; and how many
+// didn't match.
+export function readerChecks(listName: string): string[], int {
+    let out: string[] = [];
+    let failed = 0;
+    let list, err = readFile(listName);
+    if (err != none) {
+        return [`FAIL: can't read the list ${listName}: ${string(err)}`], 1;
+    }
+    for (const entry of list.split("\n")) {
+        if (entry.trim() == "") {
+            continue;
+        }
+        let parts = entry.split("|");
+        if (parts.length < 3 || (parts.length > 3 && parts[2] != "types") || (parts[2] == "types" && parts.length < 4)) {
+            out = [...out, `FAIL: ${entry}: expected SOURCE|EXPECTED|program, library, or types|BUILTIN|LIB...`];
+            failed += 1;
+            continue;
+        }
+        let source, sourceErr = readBytes(parts[0]);
+        let expected, expectedErr = readBytes(parts[1]);
+        if (sourceErr != none || expectedErr != none) {
+            out = [...out, `FAIL: ${parts[0]}: can't read it or what's expected (${string(sourceErr)}, ${string(expectedErr)})`];
+            failed += 1;
+            continue;
+        }
+        let lines: string[] = [];
+        let count = 0;
+        if (parts[2] == "types") {
+            let program, programOk = readSource(parts[0]);
+            let builtin, builtinOk = readSource(parts[3]);
+            if (!builtinOk) {
+                out = [...out, `FAIL: ${parts[3]}: can't read the built-in Tinkle file`];
+                failed += 1;
+                continue;
+            }
+            lines, count = checkReport(checkTinker(program, builtin, parts.slice(4)), true);
+        } else {
+            lines, count = readReport(shortName(parts[0]), source, parts[2] == "library", true);
+        }
+        let got = "";
+        if (lines.length > 0) {
+            got = lines.join("\n") + "\n";
+        }
+        let want = string(expected);
+        if (got == want) {
+            out = [...out, `ok: ${parts[0]}`];
+            continue;
+        }
+        failed += 1;
+        let gotLines = got.split("\n");
+        let wantLines = want.split("\n");
+        let at = 0;
+        while (at < gotLines.length && at < wantLines.length && gotLines[at] == wantLines[at]) {
+            at += 1;
+        }
+        let gotLine = "(the end)";
+        if (at < gotLines.length) {
+            gotLine = shownLine(gotLines[at]);
+        }
+        let wantLine = "(the end)";
+        if (at < wantLines.length) {
+            wantLine = shownLine(wantLines[at]);
+        }
+        out = [...out, `FAIL: ${parts[0]}, line ${at + 1}: expected ${wantLine} but got ${gotLine}`];
+    }
+    out = [...out, `${failed} of ${out.length} files didn't match`];
+    return out, failed;
+}

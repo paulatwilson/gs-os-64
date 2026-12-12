@@ -1,0 +1,195 @@
+// Checking operators (tinker/check.c, written again in Tinker): what
+// a op b gives, and what to use instead when it can't.
+
+import { Tok, tokName } from "reader/tokens";
+import { unsigned } from "reader/print";
+import { Checker, tBad, tInt, tFloat, tBool, tString, fail, kindOf, typeWords } from "checker/types";
+import {
+    fits, isNumber, isKind, isText, hasNone, withoutNone, widen, either, holdsFunction
+} from "checker/fitting";
+import { enter, leave, narrow } from "checker/names";
+import { single, value } from "checker/values";
+
+// ---- Operators ----
+
+// A byte written out must be 0 to 255; one worked out as the program
+// runs is checked then.
+export function byteSize(c: Checker, v: int): Checker {
+    if (v == 0) {
+        return c;
+    }
+    let n = c.nodes[v];
+    if (n.kind == "unary" && n.op == "-" && n.a != 0 && c.nodes[n.a].kind == "int") {
+        if (c.nodes[n.a].value != 0) {
+            c = fail(c, v, `a byte is 0 to 255, and this is -${unsigned(c.nodes[n.a].value)}`);
+        }
+    } else if (n.kind == "int" && (n.value < 0 || n.value > 255)) {
+        c = fail(c, v, `a byte is 0 to 255, and this is ${unsigned(n.value)}`);
+    }
+    return c;
+}
+
+// A shift by a number written out must be 0 to 63 places.
+function shiftSize(c: Checker, by: int): Checker {
+    if (by == 0) {
+        return c;
+    }
+    let n = c.nodes[by];
+    if (n.kind == "unary" && n.op == "-" && n.a != 0 && c.nodes[n.a].kind == "int") {
+        if (c.nodes[n.a].value != 0) {
+            c = fail(c, by, `a shift moves 0 to 63 places, and this is -${unsigned(c.nodes[n.a].value)}`);
+        }
+    } else if (n.kind == "int" && (n.value < 0 || n.value > 63)) {
+        c = fail(c, by, `a shift moves 0 to 63 places, and this is ${unsigned(n.value)}`);
+    }
+    return c;
+}
+
+// & | ^ << >> >>> work on ints only: say what to use instead.
+export function bits(c: Checker, at: int, op: Tok, right: int, a: int, b: int): Checker, int {
+    if (isKind(c, a, "int") && isKind(c, b, "int")) {
+        if (op == "<<" || op == ">>" || op == ">>>") {
+            c = shiftSize(c, right);
+        }
+        return c, tInt;
+    }
+    let hint = "";
+    if (isKind(c, a, "bool") && isKind(c, b, "bool")) {
+        if (op == "&") {
+            hint = ": to join two bools, use &&";
+        } else if (op == "|") {
+            hint = ": to join two bools, use ||";
+        } else if (op == "^") {
+            hint = ": to ask if two bools differ, use !=";
+        }
+    } else if (isNumber(c, a) && isNumber(c, b)) {
+        hint = ": make a decimal whole first, as in int(x)";
+    }
+    c = fail(c, at, `${tokName(op)} works on whole numbers (int), not ${typeWords(c, a)} and ${typeWords(c, b)}${hint}`);
+    return c, tInt;
+}
+
+export function binary(c: Checker, n: int): Checker, int {
+    // The right of && is only worked out when the left is true, and of
+    // || when it's false, so x != none && x.alive is safe.
+    let node = c.nodes[n];
+    let a = 0;
+    let b = 0;
+    c, a = single(c, node.a, 0);
+    if (node.op == "&&" || node.op == "||") {
+        let was = c.scopes.length;
+        c = enter(c);
+        c = narrow(c, node.a, node.op == "&&", 0);
+        c, b = single(c, node.b, 0);
+        c = leave(c, was);
+    } else {
+        // b == [0x7F, 0x45]: the list is read as bytes, as b is. And
+        // a ?? [] gives [] a's type, as a let's type would.
+        let want = 0;
+        if ((node.op == "==" || node.op == "!=") && kindOf(c, a) == "bytes") {
+            want = a;
+        } else if (node.op == "??" && hasNone(c, a)) {
+            c, want = withoutNone(c, a);
+        }
+        c, b = single(c, node.b, want);
+    }
+    return binaryOf(c, n, node.op, node.b, a, b);
+}
+
+// What a op b gives, a's and b's types worked out: `at` is where to say
+// what's wrong, `right` the value on the right (for shifts).
+export function binaryOf(c: Checker, at: int, op: Tok, right: int, a: int, b: int): Checker, int {
+    let name = tokName(op);
+    let compares = op == "&&" || op == "||" || op == "==" || op == "!=" || op == "<" || op == "<=" ||
+                   op == ">" || op == ">=";
+    if (kindOf(c, a) == "bad" || kindOf(c, b) == "bad") {
+        return c, compares ? tBool : tBad;      // already said
+    }
+    let t = 0;
+    switch (op) {
+        case "??": {
+            // a ?? b: a, or b when a is none
+            if (!hasNone(c, a)) {
+                c = fail(c, at, `?? gives b when a is none, and this can never be none: it's ${typeWords(c, a)}`);
+                return c, a;
+            }
+            let bare = 0;
+            c, bare = withoutNone(c, a);
+            c, t = either(c, bare, b);
+            if (t == 0) {
+                c, bare = withoutNone(c, a);
+                c = fail(c, at, `?? gives back ${typeWords(c, bare)} or ${typeWords(c, b)}: they need to be one type`);
+                return c, tBad;
+            }
+            return c, t;
+        }
+        case "&&", "||": {
+            if (!isKind(c, a, "bool") || !isKind(c, b, "bool")) {
+                c = fail(c, at, `${name} joins two bools, not ${typeWords(c, a)} and ${typeWords(c, b)}`);
+            }
+            return c, tBool;
+        }
+        case "==", "!=": {
+            if (holdsFunction(c, a, 0) || holdsFunction(c, b, 0)) {
+                c = fail(c, at, "functions can't be compared, nor lists and records holding them");
+            } else if (kindOf(c, b) == "none" && !hasNone(c, a)) {
+                c = fail(c, at, `this can never be none: it's ${typeWords(c, a)}`);
+            } else if (kindOf(c, a) == "none" && !hasNone(c, b)) {
+                c = fail(c, at, `this can never be none: it's ${typeWords(c, b)}`);
+            } else if (!fits(c, a, b) && !fits(c, b, a) && !(isNumber(c, a) && isNumber(c, b))) {
+                c = fail(c, at, `${typeWords(c, a)} and ${typeWords(c, b)} can't be compared`);
+            }
+            return c, tBool;
+        }
+        case "<", "<=", ">", ">=": {
+            if (!(isNumber(c, a) && isNumber(c, b)) && !(isText(c, a) && isText(c, b))) {
+                c = fail(c, at, `${name} compares two numbers or two strings, not ${typeWords(c, a)} and ${typeWords(c, b)}`);
+            }
+            return c, tBool;
+        }
+        case "&", "|", "^", "<<", ">>", ">>>": {
+            return bits(c, at, op, right, a, b);
+        }
+    }
+    if (op == "+") {
+        if (isText(c, a) && isText(c, b)) {
+            return c, tString;
+        }
+        if (isText(c, a) || isText(c, b)) {
+            let wa = 0;
+            let wb = 0;
+            c, wa = widen(c, a, 0);
+            c, wb = widen(c, b, 0);
+            c = fail(c, at, `can't add ${typeWords(c, wa)} and ${typeWords(c, wb)}: put values in text with a template, as in \`Lives: \${lives}\``);
+            return c, tString;
+        }
+    }
+    if (!isNumber(c, a) || !isNumber(c, b)) {
+        let joins = op == "+" && (isKind(c, a, "list") || isKind(c, a, "bytes")) && fits(c, b, a);
+        let maybe = false;
+        let bare = 0;
+        if (hasNone(c, a)) {
+            c, bare = withoutNone(c, a);
+            maybe = isNumber(c, bare) && isNumber(c, b);
+        }
+        if (!maybe && hasNone(c, b)) {
+            c, bare = withoutNone(c, b);
+            maybe = isNumber(c, bare) && isNumber(c, a);
+        }
+        let hint = "";
+        if (joins) {
+            hint = ": to join them, use [...a, ...b]";
+        } else if (maybe) {
+            hint = ": this may be none (as m[k] is, for a key that isn't there): give a value for none with ??, as in (x ?? 0)";
+        }
+        c = fail(c, at, `${name} works on numbers, not ${typeWords(c, a)} and ${typeWords(c, b)}${hint}`);
+        return c, tBad;
+    }
+    if (op == "/") {
+        return c, tFloat;                       // 5 / 2 is 2.5 (Paul's choice)
+    }
+    if (kindOf(c, a) == "int" && kindOf(c, b) == "int") {
+        return c, tInt;
+    }
+    return c, tFloat;
+}

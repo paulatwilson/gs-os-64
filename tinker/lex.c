@@ -16,7 +16,9 @@ static const struct { const char *word; enum tk_tok kind; } keywords[] = {
 
 /* Punctuation, longest first so "<=" wins over "<". */
 static const struct { const char *text; enum tk_tok kind; } puncts[] = {
-    { "...", TK_DOTS }, { "=>", TK_ARROW }, { "==", TK_EQ }, { "!=", TK_NE },
+    { ">>>=", TK_USHR_EQ }, { ">>>", TK_USHR }, { ">>=", TK_SHR_EQ }, { "<<=", TK_SHL_EQ },
+    { "...", TK_DOTS }, { ">>", TK_SHR }, { "<<", TK_SHL }, { "&=", TK_AMP_EQ }, { "|=", TK_BAR_EQ },
+    { "^=", TK_CARET_EQ }, { "=>", TK_ARROW }, { "==", TK_EQ }, { "!=", TK_NE },
     { "<=", TK_LE }, { ">=", TK_GE }, { "&&", TK_AND }, { "||", TK_OR },
     { "++", TK_PLUS_PLUS }, { "--", TK_MINUS_MINUS }, { "+=", TK_PLUS_EQ }, { "-=", TK_MINUS_EQ }, { "*=", TK_STAR_EQ },
     { "/=", TK_SLASH_EQ }, { "%=", TK_PERCENT_EQ }, { "??", TK_NONE_OR }, { "?.", TK_MAYBE_DOT },
@@ -25,6 +27,7 @@ static const struct { const char *text; enum tk_tok kind; } puncts[] = {
     { ":", TK_COLON }, { ".", TK_DOT }, { "|", TK_BAR }, { "+", TK_PLUS },
     { "-", TK_MINUS }, { "*", TK_STAR }, { "/", TK_SLASH }, { "%", TK_PERCENT },
     { "=", TK_ASSIGN }, { "<", TK_LT }, { ">", TK_GT }, { "!", TK_NOT }, { "?", TK_QUESTION },
+    { "&", TK_AMP }, { "^", TK_CARET }, { "~", TK_TILDE },
 };
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
@@ -54,6 +57,24 @@ const char *tk_tok_name(enum tk_tok kind)
         quoted[kind][n + 1] = '\'';
     }
     return quoted[kind];
+}
+
+enum tk_tok tk_plain_op(enum tk_tok kind)
+{
+    switch (kind) {
+    case TK_PLUS_EQ:    return TK_PLUS;
+    case TK_MINUS_EQ:   return TK_MINUS;
+    case TK_STAR_EQ:    return TK_STAR;
+    case TK_SLASH_EQ:   return TK_SLASH;
+    case TK_PERCENT_EQ: return TK_PERCENT;
+    case TK_AMP_EQ:     return TK_AMP;
+    case TK_BAR_EQ:     return TK_BAR;
+    case TK_CARET_EQ:   return TK_CARET;
+    case TK_SHL_EQ:     return TK_SHL;
+    case TK_SHR_EQ:     return TK_SHR;
+    case TK_USHR_EQ:    return TK_USHR;
+    default:            return kind;
+    }
 }
 
 void tk_lex_init(struct tk_lexer *lx, const char *text, usize len)

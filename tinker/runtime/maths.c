@@ -42,6 +42,22 @@ double tinker_atan2(double y, double x) { return atan2(y, x); }
 double tinker_log(double x) { return log(x); }
 double tinker_exp(double x) { return exp(x); }
 
+/* A decimal's 64 bits and back, copied, not converted. Bits that aren't a
+ * real number go back to made code, which stops on them. */
+i64 tinker_floatBits(double x)
+{
+    i64 bits;
+    __builtin_memcpy(&bits, &x, sizeof(bits));
+    return bits;
+}
+
+double tinker_bitsFloat(i64 bits)
+{
+    double x;
+    __builtin_memcpy(&x, &bits, sizeof(x));
+    return x;
+}
+
 /* ---- random ----
  *
  * xoshiro256** (Blackman and Vigna, 2018, public domain), as JavaScript

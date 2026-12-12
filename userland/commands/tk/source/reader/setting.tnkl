@@ -1,0 +1,153 @@
+// Reading let, const, setting and ++ (tinker/parse.c, written again in
+// Tinker): the statements that set names.
+
+import { Tok, plainOp } from "reader/tokens";
+import { Parser, at, advance, accept, node, report, failToken, failExpected, takeName } from "reader/state";
+import { tokenWritten, parseValue } from "reader/operators";
+import { parseType } from "reader/types";
+
+// The rest of a let or const (node n), after its first name if `first`
+// isn't 0: names with optional types, then = and a value. No ;
+export function declarationRest(p: Parser, n: int, first: int): Parser, int {
+    let vars: int[] = [];
+    let ok = false;
+    let more = true;
+    let given = first;
+    while (more && !p.quiet) {
+        let v = given;
+        if (v == 0) {
+            p, v = node(p, "var");
+            p, ok = takeName(p, v, false);
+        }
+        given = 0;
+        if (!p.quiet) {
+            p, ok = accept(p, ":");
+            if (ok) {
+                let ty = 0;
+                p, ty = parseType(p);
+                p.nodes[v].a = ty;
+            }
+        }
+        vars = [...vars, v];
+        p, more = accept(p, ",");
+    }
+    p.nodes[n].items = vars;
+    if (p.quiet) {
+        return p, n;
+    }
+    p, ok = accept(p, "=");
+    if (ok) {
+        let b = 0;
+        p, b = parseValue(p);
+        p.nodes[n].b = b;
+    } else if (p.nodes[n].kind == "const") {
+        p = failToken(p, "a const needs a value: const name = value;");
+    } else {
+        for (const v of vars) {
+            if (p.nodes[v].a == 0) {
+                p = report(p, p.nodes[v].line, p.nodes[v].col,
+                           "give this a type or a starting value: let name: type; or let name = value;");
+            }
+        }
+    }
+    return p, n;
+}
+
+export function parseDeclaration(p: Parser): Parser, int {
+    let n = 0;
+    if (at(p, "let")) {
+        p, n = node(p, "let");
+    } else {
+        p, n = node(p, "const");
+    }
+    p = advance(p);
+    p, n = declarationRest(p, n, 0);
+    return p, n;
+}
+
+function isAssign(k: Tok): bool {
+    return k == "=" || plainOp(k) != k;
+}
+
+// Can this node be set: a name, a field or a list item?
+function settable(p: Parser, t: int): bool {
+    let k = p.nodes[t].kind;
+    return k == "name" || k == "member" || k == "index";
+}
+
+// i++ and i-- (Paul's choice A, 9 Dec 2026): a statement of their own,
+// never part of a value, read as i += 1 and i -= 1, so the checker and the
+// code maker have nothing new to learn.
+function stepByOne(p: Parser, n: int, target: int): Parser, int {
+    p.nodes[n].kind = "assign";
+    if (at(p, "++")) {
+        p.nodes[n].op = "+=";
+    } else {
+        p.nodes[n].op = "-=";
+    }
+    p.nodes[n].text = tokenWritten(p);  // as written, for the checker's words
+    let one = 0;
+    p, one = node(p, "int");
+    p.nodes[one].value = 1;
+    p.nodes[n].items = [target];
+    p.nodes[n].b = one;
+    p = advance(p);
+    if (!p.quiet && target != 0 && !settable(p, target)) {
+        p = report(p, p.nodes[target].line, p.nodes[target].col,
+                   "can't change this: only a name, a field or a list item can be set");
+    }
+    return p, n;
+}
+
+// A let or const, an assignment (a = 1, a += 1, a, b = f()), or a value
+// worked out for what it does (a call). No ; (a for loop uses these too).
+export function parseSimple(p: Parser): Parser, int {
+    let n = 0;
+    let ok = false;
+    if (at(p, "let") || at(p, "const")) {
+        p, n = parseDeclaration(p);
+        return p, n;
+    }
+    p, n = node(p, "do");
+    let first = 0;
+    p, first = parseValue(p);
+    if (at(p, "++") || at(p, "--")) {
+        p, n = stepByOne(p, n, first);
+        return p, n;
+    }
+    if (!at(p, ",") && !isAssign(p.t.kind)) {
+        p.nodes[n].a = first;
+        return p, n;
+    }
+    let targets: int[] = [first];
+    while (!p.quiet) {
+        p, ok = accept(p, ",");
+        if (!ok) {
+            break;
+        }
+        let t = 0;
+        p, t = parseValue(p);
+        targets = [...targets, t];
+    }
+    p.nodes[n].kind = "assign";
+    p.nodes[n].op = p.t.kind;
+    p.nodes[n].items = targets;
+    if (!isAssign(p.t.kind)) {
+        p = failExpected(p, "'='", "");
+        return p, n;
+    }
+    if (targets.length > 1 && p.t.kind != "=") {
+        p = report(p, p.t.line, p.t.col, "only = can set more than one thing at once");
+    }
+    p = advance(p);
+    for (const t of targets) {
+        if (t != 0 && !settable(p, t)) {
+            p = report(p, p.nodes[t].line, p.nodes[t].col,
+                       "can't change this: only a name, a field or a list item can be set");
+        }
+    }
+    let b = 0;
+    p, b = parseValue(p);
+    p.nodes[n].b = b;
+    return p, n;
+}

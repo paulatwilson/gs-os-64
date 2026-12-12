@@ -51,16 +51,37 @@ static struct tk_list *copy(struct tk_list *l, i64 keep, i64 len)
     return c;
 }
 
-/* l, longer by `more` items at the end, held only here. */
+/* l, longer by `more` items at the end, held only here. One held only
+ * here grows where it is, asking for a power of two of bytes: realloc
+ * keeps a piece while what's asked for still fits, so the spare room
+ * doubles, and adding one item at a time copies the list only now and
+ * then, never each time. */
 static struct tk_list *longer(struct tk_list *l, i64 more)
 {
     if (l->count != 1)
         return copy(l, l->len, l->len + more);
-    struct tk_list *g = realloc(l, sizeof(*l) + (usize)(l->len + more) * sizeof(l->items[0]));
+    usize need = sizeof(*l) + (usize)(l->len + more) * sizeof(l->items[0]), room = 64;
+    while (room < need)
+        room *= 2;
+    struct tk_list *g = realloc(l, room);
     if (!g)
         tk_rt_stop_here(TK_STOP_OUT_OF_MEMORY);
     g->len += more;
     return g;
+}
+
+/* For v = [...v, x]: l is v's list, loaded from `place`, and the rest of
+ * the new list has been worked out. If v still holds l and nobody else
+ * does (one reference v's, one ours), v gives up its hold, so l is held
+ * only here and grows where it is. v is about to be set, so it's never
+ * read empty. */
+struct tk_list *tk_rt_list_take(struct tk_list *l, struct tk_list **place)
+{
+    if (*place == l && l->count == 2) {
+        l->count = 1;
+        *place = NULL;
+    }
+    return l;
 }
 
 struct tk_list *tk_rt_list_add(struct tk_list *l, i64 item)
@@ -180,6 +201,12 @@ bool tk_rt_same(i64 a, i64 b, const struct tk_shape *shape)
     }
     case TK_SHAPE_HANDLE:                    /* one record for each thing */
         return a == b;
+    case TK_SHAPE_BYTES: {
+        const struct tk_bytes *x = (void *)a, *y = (void *)b;
+        return x->len == y->len && memcmp(x->bytes, y->bytes, (usize)x->len) == 0;
+    }
+    case TK_SHAPE_MAP:
+        return tk_rt_map_same((const void *)a, (const void *)b);
     case TK_SHAPE_BOX: {
         const struct tk_box *x = (const void *)a, *y = (const void *)b;
         return tk_rt_same(x->value, y->value, x->of);

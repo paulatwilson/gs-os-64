@@ -1,0 +1,196 @@
+// Checking lists and records written out (tinker/check.c, written again
+// in Tinker): [1, 2], [...a, x], bytes as a list, { name: "Sam", ...p }.
+
+import {
+    Checker, Field, tInt, tFloat, tBytes, fail, nameOf, newType, real, kindOf, typeWords
+} from "checker/types";
+import { fitsIn, fits, isKind, withoutNone, widen } from "checker/fitting";
+import { single } from "checker/values";
+import { byteSize } from "checker/operators";
+
+// ---- Lists and records ----
+
+// Bytes written as a list: [0x7F, 0x45], [...b, x] (Paul's choice A, 12
+// Dec 2026). Each item an int, 0 to 255 if written out; each ... bytes.
+function byteItem(c: Checker, item: int, l: int): Checker {
+    if (c.nodes[item].kind == "...") {
+        let k = kindOf(c, l);
+        if (k != "bytes" && k != "bad") {
+            c = fail(c, c.nodes[item].a, `... in bytes takes bytes, and this is ${typeWords(c, l)}`);
+        }
+        return c;
+    }
+    let v = 0;
+    c, v = single(c, item, tInt);
+    if (!isKind(c, v, "int")) {
+        c = fail(c, item, `bytes hold whole numbers, 0 to 255 (int), and this is ${typeWords(c, v)}`);
+    } else {
+        c = byteSize(c, item);
+    }
+    return c;
+}
+
+export function listValue(c: Checker, n: int, want: int): Checker, int {
+    let t = 0;
+    c, t = newType(c, "list");
+    let of = 0;
+    if (want != 0 && kindOf(c, want) == "list") {
+        of = c.types[real(c, want)].of;
+    }
+    let held = of;                              // [] where a string[] is wanted is a string[]
+    let kept = false;                           // a ...list's items are in, as they are
+    // Bytes where bytes are wanted, or starting with ...b where nothing says.
+    let raw = false;
+    if (want != 0) {
+        let bare = 0;
+        c, bare = withoutNone(c, want);
+        raw = kindOf(c, bare) == "bytes";
+    }
+    let items = c.nodes[n].items;
+    for (let i = 0; i < items.length; i++) {
+        let item = items[i];
+        if (raw && c.nodes[item].kind != "...") {
+            c = byteItem(c, item, 0);
+            continue;
+        }
+        if (c.nodes[item].kind == "...") {          // ...list: its items, kept as they are
+            let inner = c.nodes[item].a;
+            let wantList = 0;
+            if (raw) {
+                wantList = tBytes;
+            } else if (want != 0 && kindOf(c, want) == "list") {
+                wantList = want;
+            }
+            let l = 0;
+            c, l = single(c, inner, wantList);
+            c.nodes[item].type = l;
+            if (!raw && i == 0 && want == 0 && kindOf(c, l) == "bytes") {
+                raw = true;
+            }
+            if (raw) {
+                c = byteItem(c, item, l);
+                continue;
+            }
+            let k = kindOf(c, l);
+            if (k == "bad") {
+                continue;
+            }
+            if (k != "list") {
+                c = fail(c, inner, `... in a list takes a list, and this is ${typeWords(c, l)}`);
+                continue;
+            }
+            let lof = c.types[real(c, l)].of;
+            if (lof == 0) {
+                continue;                       // [] adds nothing
+            }
+            kept = true;
+            if (held == 0) {
+                held = of != 0 ? of : lof;
+            }
+            if (!fitsIn(c, lof, held, [], true)) {
+                c = fail(c, inner, `this list holds ${typeWords(c, held)}, and this is ${typeWords(c, l)}`);
+            }
+            continue;
+        }
+        let v = 0;
+        c, v = single(c, item, of);
+        if (held == 0) {
+            if (of != 0) {
+                held = of;
+            } else {
+                c, held = widen(c, v, 0);
+            }
+        } else if (!fits(c, v, held)) {
+            if (of == 0 && !kept && kindOf(c, held) == "int" && kindOf(c, v) == "float") {
+                held = tFloat;
+            } else {
+                c = fail(c, item, `this list holds ${typeWords(c, held)}, and this is ${typeWords(c, v)}`);
+            }
+        }
+    }
+    c.types[t].of = held;
+    if (raw) {
+        return c, tBytes;
+    }
+    return c, t;
+}
+
+// The place of the field called `name` in `fields`, or fields.length.
+function fieldAt(fields: Field[], name: string): int {
+    let k = 0;
+    while (k < fields.length && fields[k].name != name) {
+        k += 1;
+    }
+    return k;
+}
+
+export function recordValue(c: Checker, n: int, want: int): Checker, int {
+    let w = 0;
+    if (want != 0) {
+        w = real(c, want);
+    }
+    let items = c.nodes[n].items;
+    for (const f of items) {
+        if (c.nodes[f].kind == "...") {
+            let v = 0;
+            c, v = single(c, c.nodes[f].a, 0);
+            v = real(c, v);
+            c.nodes[c.nodes[f].a].type = v;
+            let k = c.types[v].kind;
+            if (k != "record" && k != "bad") {
+                c = fail(c, f, `... copies a record's fields, and this is ${typeWords(c, v)}`);
+            }
+        }
+    }
+    let fields: Field[] = [];
+    for (let i = 0; i < items.length; i++) {
+        let f = items[i];
+        let name = c.nodes[f].text;
+        if (c.nodes[f].kind == "...") {
+            let v = c.nodes[c.nodes[f].a].type;
+            if (v != 0 && c.types[v].kind == "record") {
+                for (const copied of c.types[v].fields) {
+                    let k = fieldAt(fields, copied.name);
+                    if (k < fields.length) {
+                        fields[k] = copied;
+                    } else {
+                        fields = [...fields, copied];
+                    }
+                }
+            }
+            continue;
+        }
+        let fw = 0;
+        if (w != 0 && c.types[w].kind == "record") {
+            for (const wf of c.types[w].fields) {
+                if (wf.name == name) {
+                    fw = wf.type;
+                }
+            }
+        }
+        let v = 0;
+        c, v = single(c, c.nodes[f].a, fw);
+        c.nodes[f].type = v;
+        if (fw != 0 && fits(c, v, fw)) {
+            v = fw;                     // { x: 1 } where x is a float: made as a decimal
+        }
+        let k = fieldAt(fields, name);
+        if (k < fields.length) {
+            // After ..., a field may be set again; twice by hand is a slip.
+            let byHand = false;
+            for (let j = 0; j < i; j++) {
+                byHand = byHand || (c.nodes[items[j]].kind == "field" && c.nodes[items[j]].text == name);
+            }
+            if (byHand) {
+                c = fail(c, f, `${nameOf(c, f)} is in this record twice`);
+            }
+            fields[k] = { name, type: v };
+        } else {
+            fields = [...fields, { name, type: v }];
+        }
+    }
+    let t = 0;
+    c, t = newType(c, "record");
+    c.types[t].fields = fields;
+    return c, t;
+}

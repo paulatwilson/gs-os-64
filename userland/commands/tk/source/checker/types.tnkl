@@ -1,0 +1,274 @@
+// The checker's state, and its types (tinker/check.c's first part, written
+// again in Tinker): what a type, a name and a file being checked are,
+// saying what's wrong, and a type's name in words. Whether one type fits
+// another is in checker/fitting.
+//
+// Types are kept in one list, the checker's, and point at each other by
+// their place in it, as nodes do. A type's place is what tells it apart:
+// two lists of ints written in two places are two types that fit each
+// other. Place 0 is no type (NULL in check.c); the basic types come
+// next, made once, at the places below.
+
+import { Node } from "reader/nodes";
+
+export type TKind = "bad" | "nothing" | "int" | "float" | "bool" | "string" | "error" | "none" |
+    "printable" | "bytes" | "text" | "list" | "record" | "union" | "named" | "results" |
+    "function" | "handle" | "map";
+
+// A record's field, or a function's input: its name and type.
+export type Field = {
+    name: string;
+    type: int;
+};
+
+// Which fields a type uses depends on its kind:
+//   "text"      text: the one string it is ("text" | "desktop")
+//   "named"     text: the type's name; of: what it stands for; def: its "type" node
+//   "handle"    text: the name of a type made in C
+//   "list"      of: each item's type; 0 for [], which fits any list
+//   "map"       key, of: the keys' and the values' types
+//   "record"    fields
+//   "union"     items: the choices
+//   "results"   items: what a function with several results gives back
+//   "function"  fields: the inputs; items: the outputs, unless open (an
+//               arrow's, still to be worked out)
+export type Type = {
+    kind: TKind;
+    text: string;
+    of: int;
+    key: int;
+    items: int[];
+    open: bool;
+    fields: Field[];
+    def: int;
+};
+
+export type SymKind = "var" | "const" | "func" | "type";
+
+// A name: a variable, a const, a function or a type.
+export type Sym = {
+    kind: SymKind;
+    name: string;
+    type: int;                  // "var", "const": its type; "type": its "named" type
+    node: int;                  // its "var", "function" or "type" node
+    home: int;                  // the file (module) it's in
+    ready: bool;                // "var", "const": its let has been passed
+    exported: bool;
+    inputs: int[];              // "func": its inputs' and outputs' types
+    outputs: int[];
+    hasOutputs: bool;           // false for an arrow whose outputs are still to come
+    narrowedLine: int;          // a copy whose none was checked away, on this line
+    infer: bool;                // an arrow whose outputs come from its first return
+};
+
+export type Stage = "new" | "collected" | "signed" | "checking" | "checked";
+
+// A file being checked: the program, the built-in Tinkle file, or one
+// imported. `key` tells two files apart; `folder` is where its own
+// imports are looked for first.
+export type Module = {
+    name: string;
+    key: string;
+    folder: string;
+    library: bool;
+    program: int;               // its "program" node
+    problems: int;              // how many mistakes reading it found
+    top: int[];                 // its top-level names (syms), in order
+    imports: int[];             // the names it imports (syms in other files)
+    stage: Stage;
+};
+
+// A mistake, in a file (module), at a line and column.
+export type Mistake = {
+    module: int;
+    line: int;
+    col: int;
+    text: string;
+};
+
+export type Checker = {
+    nodes: Node[];              // every file's nodes; 0 is no node
+    types: Type[];
+    syms: Sym[];
+    modules: Module[];
+    libs: string[];             // the folders imports are looked for in, after a file's own
+    builtin: int;               // the built-in Tinkle file's module, or -1
+    mod: int;                   // the file being worked on
+    scopes: int[][];            // each { } being checked, innermost last: its names
+    func: int;                  // the function (sym) being checked, or -1 in loose code
+    owner: int;                 // its "function" or "arrow" node, given to each "var" made
+    loops: int;
+    printableAt: int;           // the one written type where printable may go
+    mistakes: Mistake[];
+    order: int[];               // the files checked, Tinkle files before their importers
+};
+
+// How deeply types and values may sit inside each other (TK_MAX_DEPTH).
+export const deepest = 64;
+
+// The basic types' places.
+export const noType = 0;
+export const tBad = 1;
+export const tNothing = 2;
+export const tInt = 3;
+export const tFloat = 4;
+export const tBool = 5;
+export const tString = 6;
+export const tError = 7;
+export const tNone = 8;
+export const tPrintable = 9;
+export const tBytes = 10;
+
+export function blankType(kind: TKind): Type {
+    return { kind, text: "", of: 0, key: 0, items: [], open: false, fields: [], def: 0 };
+}
+
+export function newChecker(nodes: Node[], libs: string[]): Checker {
+    let types: Type[] = [
+        blankType("bad"), blankType("bad"), blankType("nothing"), blankType("int"), blankType("float"),
+        blankType("bool"), blankType("string"), blankType("error"), blankType("none"),
+        blankType("printable"), blankType("bytes"),
+    ];
+    return {
+        nodes, types, syms: [], modules: [], libs, builtin: -1, mod: -1, scopes: [], func: -1,
+        owner: 0, loops: 0, printableAt: 0, mistakes: [], order: [],
+    };
+}
+
+// ---- Messages ----
+
+// Say what's wrong at node `at` (0: the top of the file).
+export function fail(c: Checker, at: int, text: string): Checker {
+    let line = 1;
+    let col = 1;
+    if (at != 0) {
+        line = c.nodes[at].line;
+        col = c.nodes[at].col;
+    }
+    c.mistakes = [...c.mistakes, { module: c.mod, line, col, text }];
+    return c;
+}
+
+// Does the node have a name or text? (A string's may be "".)
+export function hasText(c: Checker, n: int): bool {
+    return n != 0 && (c.nodes[n].text != "" || c.nodes[n].kind == "string");
+}
+
+// A node's name, for messages.
+export function nameOf(c: Checker, n: int): string {
+    if (n != 0 && c.nodes[n].kind == "arrow") {
+        return "this arrow";
+    }
+    if (hasText(c, n)) {
+        return c.nodes[n].text;
+    }
+    return "?";
+}
+
+// ---- Types ----
+
+export function newType(c: Checker, kind: TKind): Checker, int {
+    c.types = [...c.types, blankType(kind)];
+    return c, c.types.length - 1;
+}
+
+// What a type stands for, past any names (tBad for one not worked out).
+export function real(c: Checker, t: int): int {
+    let guard = 0;
+    while (t != 0 && c.types[t].kind == "named" && c.types[t].of != 0 && guard <= deepest) {
+        t = c.types[t].of;
+        guard += 1;
+    }
+    if (t == 0 || c.types[t].kind == "named") {
+        return tBad;
+    }
+    return t;
+}
+
+// The kind of what a type stands for.
+export function kindOf(c: Checker, t: int): TKind {
+    return c.types[real(c, t)].kind;
+}
+
+// A type in words, as check.c's name_type: int, string[], Player,
+// "text" | "desktop", { name: string; lives: int; }.
+function nameType(c: Checker, t: int, depth: int): string {
+    if (depth > deepest) {
+        return "...";
+    }
+    if (t == 0) {
+        return "?";
+    }
+    let ty = c.types[t];
+    switch (ty.kind) {
+        case "bad": { return "?"; }
+        case "text": { return `"${ty.text}"`; }
+        case "named", "handle": { return ty.text; }
+        case "list": {
+            if (ty.of == 0) {
+                return "[]";
+            }
+            let inner = nameType(c, ty.of, depth + 1);
+            if (kindOf(c, ty.of) == "union" && c.types[ty.of].kind != "named") {
+                return `(${inner})[]`;
+            }
+            return inner + "[]";
+        }
+        case "map": {
+            return `Map<${nameType(c, ty.key, depth + 1)}, ${nameType(c, ty.of, depth + 1)}>`;
+        }
+        case "record": {
+            let out = "{ ";
+            for (const f of ty.fields) {
+                out = out + f.name + ": " + nameType(c, f.type, depth + 1) + "; ";
+            }
+            return out + "}";
+        }
+        case "function": {
+            let out = "(";
+            for (let i = 0; i < ty.fields.length; i++) {
+                if (i > 0) {
+                    out = out + ", ";
+                }
+                out = out + ty.fields[i].name + ": " + nameType(c, ty.fields[i].type, depth + 1);
+            }
+            out = out + ") => ";
+            if (ty.items.length == 0) {
+                out = out + "void";
+            }
+            for (let i = 0; i < ty.items.length; i++) {
+                if (i > 0) {
+                    out = out + ", ";
+                }
+                out = out + nameType(c, ty.items[i], depth + 1);
+            }
+            return out;
+        }
+        case "union", "results": {
+            let between = ", ";
+            if (ty.kind == "union") {
+                between = " | ";
+            }
+            let out = "";
+            for (let i = 0; i < ty.items.length; i++) {
+                if (i > 0) {
+                    out = out + between;
+                }
+                out = out + nameType(c, ty.items[i], depth + 1);
+            }
+            return out;
+        }
+    }
+    return ty.kind;
+}
+
+// A type in words, for messages and tk's -types: at most 255 bytes, as
+// check.c's buffer holds.
+export function typeWords(c: Checker, t: int): string {
+    let words = nameType(c, t, 0);
+    let b = bytes(words);
+    if (b.length > 255) {
+        return string(b.slice(0, 255));
+    }
+    return words;
+}

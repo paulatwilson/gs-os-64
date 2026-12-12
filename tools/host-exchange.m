@@ -1,5 +1,8 @@
-/* Launch QEMU with a private channel for Scout to browse the host. */
+/* Launch QEMU with a private channel to the host: Scout browses the
+ * Mac's files over it, and GS/Bridge joins the Scrap to the Mac
+ * clipboard (docs/bridge-spec.md). */
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -181,6 +184,76 @@ static void upload(FILE *in, FILE *out, int dir, const char *args)
     fputs(clean ? "OK\n" : "ERR Could not save the file\n", out);
 }
 
+/* The Mac clipboard (GS/Bridge, docs/bridge-spec.md). Text only for now.
+ *   CLIPGET <since>   OK <n>, then "<count>\n" and the text if the count
+ *                     isn't <since> (only "<count>\n" when it is)
+ *   CLIPPUT <n>       OK; then n bytes of UTF-8 text; then OK <n> and
+ *                     "<count>", the clipboard's count after our change
+ * The count is NSPasteboard's changeCount: GS/Bridge keeps the last one it
+ * saw, so it only fetches text the Mac copied since. */
+static void send_text(FILE *out, NSString *text)
+{
+    fprintf(out, "OK %zu\n", strlen(text.UTF8String));
+    fputs(text.UTF8String, out);
+}
+
+static void clip_get(FILE *out, const char *args)
+{
+    char *end;
+    long since = strtol(args, &end, 10);
+    if (end == args || *end) {
+        fputs("ERR Invalid clipboard request\n", out);
+        return;
+    }
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    long count = (long)board.changeCount;
+    if (count == since) {
+        send_text(out, [NSString stringWithFormat:@"%ld\n", count]);
+        return;
+    }
+    NSString *text = [board stringForType:NSPasteboardTypeString] ?: @"";
+    /* GS/OS lines end with LF alone. */
+    text = [text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+    text = [text stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+    NSData *bytes = [text dataUsingEncoding:NSUTF8StringEncoding];
+    if (bytes.length > LIMIT) {
+        fputs("ERR The Mac clipboard is too big\n", out);
+        return;
+    }
+    char head[32];
+    int n = snprintf(head, sizeof(head), "%ld\n", count);
+    fprintf(out, "OK %zu\n%s", (size_t)n + bytes.length, head);
+    fwrite(bytes.bytes, 1, bytes.length, out);
+}
+
+static void clip_put(FILE *in, FILE *out, const char *args)
+{
+    char *end;
+    unsigned long length = strtoul(args, &end, 10);
+    if (end == args || *end || length > LIMIT) {
+        fputs("ERR Invalid clipboard request\n", out);
+        return;
+    }
+    NSMutableData *bytes = [NSMutableData dataWithLength:length];
+    if (!bytes) {
+        fputs("ERR Not enough memory\n", out);
+        return;
+    }
+    fputs("OK\n", out);
+    fflush(out);
+    if (length && fread(bytes.mutableBytes, 1, length, in) != length)
+        return;                        /* the guest went away */
+    NSString *text = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
+    if (!text) {
+        fputs("ERR That text isn't UTF-8\n", out);
+        return;
+    }
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board clearContents];
+    [board setString:text forType:NSPasteboardTypeString];
+    send_text(out, [NSString stringWithFormat:@"%ld", (long)board.changeCount]);
+}
+
 static void serve(FILE *in, FILE *out, int root)
 {
     int directory = -1;
@@ -193,6 +266,10 @@ static void serve(FILE *in, FILE *out, int root)
         @autoreleasepool {
             if (!strcmp(line, "HOSTTYPE")) {
                 fputs("OK 3\nmac", out);
+            } else if (!strncmp(line, "CLIPGET ", 8)) {
+                clip_get(out, line + 8);
+            } else if (!strncmp(line, "CLIPPUT ", 8)) {
+                clip_put(in, out, line + 8);
             } else if (!strncmp(line, "BROWSE ", 7)) {
                 int requested = open_folder(root, line + 7);
                 NSData *data = requested < 0 ? nil : listing(requested, YES);

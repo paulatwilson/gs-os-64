@@ -150,9 +150,17 @@ static void print_node(struct printer *pr, const struct tk_node *n, int indent)
     case N_TRUE:      put(pr, "true"); return;
     case N_FALSE:     put(pr, "false"); return;
     case N_NONE:      put(pr, "none"); return;
+    case N_TYPE_NAME:
+        if (n->count) {                     /* Map<string, int> as (Map string int) */
+            put(pr, "(");
+            pr->out(pr->ctx, n->text, n->len);
+            print_list(pr, n->items, n->count, false, indent);
+            put(pr, ")");
+            return;
+        }
+        /* fall through */
     case N_FLOAT:
-    case N_NAME:
-    case N_TYPE_NAME: pr->out(pr->ctx, n->text, n->len); return;
+    case N_NAME:      pr->out(pr->ctx, n->text, n->len); return;
     default:          break;
     }
     put(pr, "(");

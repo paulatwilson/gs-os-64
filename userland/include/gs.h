@@ -402,6 +402,37 @@ struct gs_scrap_answer {
     } kinds[GS_SCRAP_KINDS];
 };
 
+/* ---- GS/Bridge: the link to the host computer (docs/bridge-spec.md) ----
+ * System/Startup/bridge owns the host channel and is the one way to the
+ * host. For now it joins the Scrap to the host's clipboard, text only
+ * (Paul's choices, 12 Dec 2026). The Scrap sends CLIP_PUT when a program
+ * copies text (no answer is asked for) and CLIP_GET before a paste or a
+ * look at what's there: the answer has the host's text in a share, read
+ * only, if the host copied since; GS_ERR_NOT_FOUND if it hasn't; GS_OK
+ * with no share if the host copied something that isn't text. */
+#define GS_BRIDGE_BOX      "bridge"
+#define GS_BRIDGE_MAGIC    0x47445242u       /* "BRDG" */
+#define GS_BRIDGE_CLIP_PUT 1                 /* share: the text, given read only */
+#define GS_BRIDGE_CLIP_GET 2
+struct gs_bridge_letter {
+    u32  magic;
+    u32  op;                                 /* GS_BRIDGE_... */
+    u32  serial;                             /* the answer carries it back */
+    i32  share;
+    u64  offset;                             /* where the text starts in the share */
+    u64  length;                             /* and its bytes */
+    char reply[GS_BOX_NAME];                 /* "" for no answer */
+};
+struct gs_bridge_answer {
+    u32  magic;
+    u32  op;
+    u32  serial;
+    i32  status;
+    i32  share;                              /* CLIP_GET: the host's text, read only */
+    u32  reserved;
+    u64  length;
+};
+
 /* ---- Shares: memory programs can both see (see GS_CALL_SHARE in gs_api.h) ----
  * gs_share_make gives a share number and fills in where it is in your
  * memory. gs_share_give(number, task, flags) lets another program open it

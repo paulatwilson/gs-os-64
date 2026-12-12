@@ -1,0 +1,6 @@
+tiny-voca/
+venv/
+out/
+data/
+runs/
+venv-train/

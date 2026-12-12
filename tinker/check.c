@@ -153,6 +153,7 @@ static struct tk_type basic[] = {
     [T_BAD] = { .kind = T_BAD }, [T_NOTHING] = { .kind = T_NOTHING }, [T_INT] = { .kind = T_INT },
     [T_FLOAT] = { .kind = T_FLOAT }, [T_BOOL] = { .kind = T_BOOL }, [T_STRING] = { .kind = T_STRING },
     [T_ERROR] = { .kind = T_ERROR }, [T_NONE] = { .kind = T_NONE }, [T_PRINTABLE] = { .kind = T_PRINTABLE },
+    [T_BYTES] = { .kind = T_BYTES },
 };
 
 static struct tk_type *BAD = &basic[T_BAD];
@@ -200,7 +201,7 @@ static void name_type(struct text_out *o, const struct tk_type *t, int depth)
     static const char *const words[] = {
         [T_BAD] = "?", [T_NOTHING] = "nothing", [T_INT] = "int", [T_FLOAT] = "float",
         [T_BOOL] = "bool", [T_STRING] = "string", [T_ERROR] = "error", [T_NONE] = "none",
-        [T_PRINTABLE] = "printable",
+        [T_PRINTABLE] = "printable", [T_BYTES] = "bytes",
     };
     if (depth > TK_MAX_DEPTH) {
         say(o, "...", 3);
@@ -227,6 +228,13 @@ static void name_type(struct text_out *o, const struct tk_type *t, int depth)
         if (real(t->of)->kind == T_UNION && t->of->kind != T_NAMED)
             say(o, ")", 1);
         say(o, "[]", 2);
+        break;
+    case T_MAP:
+        say(o, "Map<", 4);
+        name_type(o, t->key, depth + 1);
+        say(o, ", ", 2);
+        name_type(o, t->of, depth + 1);
+        say(o, ">", 1);
         break;
     case T_RECORD:
         say(o, "{ ", 2);
@@ -335,6 +343,9 @@ static bool fits_in(struct tk_type *v, struct tk_type *w, const struct pair *up,
         return rv->kind == T_TEXT && same(rv->text, rv->len, rw->text, rw->len);
     case T_LIST:
         return rv->kind == T_LIST && (!rv->of || fits_in(rv->of, rw->of, &here, true));
+    case T_MAP:                         /* kept exactly, as inside a list */
+        return rv->kind == T_MAP && fits_in(rv->key, rw->key, &here, true) && fits_in(rw->key, rv->key, &here, true) &&
+               fits_in(rv->of, rw->of, &here, true);
     case T_RECORD:
         if (rv->kind != T_RECORD || rv->field_count != rw->field_count)
             return false;
@@ -537,7 +548,7 @@ static bool has_empty(struct tk_type *t, int depth)
     struct tk_type *r = real(t);
     switch (r->kind) {
     case T_INT: case T_FLOAT: case T_BOOL: case T_STRING: case T_LIST: case T_ERROR:
-    case T_NONE: case T_BAD:
+    case T_NONE: case T_BAD: case T_BYTES: case T_MAP:
         return true;
     case T_UNION:
         return has_none(r);
@@ -682,17 +693,45 @@ static struct tk_type *written_type(C *c, struct tk_node *n)
     return t;
 }
 
+/* Map<K, V>: keys are strings or ints (Paul's choice, 12 Dec 2026). A
+ * choice of texts ("a" | "b") is strings, so it may be a key too. */
+static struct tk_type *map_type(C *c, struct tk_node *n)
+{
+    if (n->count != 2) {
+        fail(c, n, "a Map needs its key and value types, as in Map<string, int>");
+        for (usize i = 0; i < n->count; i++)
+            written_type(c, n->items[i]);
+        return BAD;
+    }
+    struct tk_type *t = new_type(c, T_MAP);
+    t->key = written_type(c, n->items[0]);
+    t->of = written_type(c, n->items[1]);
+    struct tk_type *k = real(t->key);
+    bool texts = k->kind == T_UNION && k->count > 0;
+    for (usize i = 0; texts && i < k->count; i++)
+        texts = real(k->items[i])->kind == T_TEXT;
+    if (k->kind != T_STRING && k->kind != T_INT && k->kind != T_TEXT && k->kind != T_BAD && !texts)
+        fail(c, n->items[0], "a map's keys are string or int, not %s", type_words(c, t->key));
+    return t;
+}
+
 static struct tk_type *written_type_of(C *c, struct tk_node *n)
 {
     if (!n)
         return BAD;
     static const struct { const char *word; enum tk_type_kind kind; } basics[] = {
         { "int", T_INT }, { "float", T_FLOAT }, { "bool", T_BOOL }, { "string", T_STRING },
-        { "error", T_ERROR }, { "none", T_NONE },
+        { "error", T_ERROR }, { "none", T_NONE }, { "bytes", T_BYTES },
     };
     struct tk_type *t;
     switch (n->kind) {
     case N_TYPE_NAME:
+        if (is_word(n->text, n->len, "Map"))
+            return map_type(c, n);
+        if (n->count) {
+            fail(c, n, "%s takes no types in < >: only Map does, as in Map<string, int>", name_of(c, n));
+            return BAD;
+        }
         if (is_word(n->text, n->len, "void")) {
             fail(c, n, "void only goes after =>, or as a function's output, for one that gives back nothing");
             return BAD;
@@ -1198,14 +1237,50 @@ static struct tk_type *list_reduce(C *c, struct tk_node *n, struct tk_type *l)
     return sum;
 }
 
-/* s.NAME(...) and list.NAME(...) from the table in methods.h. */
-static struct tk_type *method_call(C *c, struct tk_node *n, struct tk_type *recv, bool list)
+/* A byte written out must be 0 to 255; one worked out as the program
+ * runs is checked then. */
+static OUT_OF_LINE void byte_size(C *c, struct tk_node *v)
+{
+    bool minus = v && v->kind == N_UNARY && v->op == TK_MINUS && v->a && v->a->kind == N_INT;
+    if (minus && v->a->value != 0)
+        fail(c, v, "a byte is 0 to 255, and this is -%llu", (unsigned long long)v->a->value);
+    else if (v && v->kind == N_INT && v->value > 255)
+        fail(c, v, "a byte is 0 to 255, and this is %llu", (unsigned long long)v->value);
+}
+
+/* No such function: say so, and how to do it instead, for the ones
+ * people reach for from other languages. */
+static OUT_OF_LINE void no_method(C *c, struct tk_node *f, enum tk_method_on on)
+{
+    static const struct { enum tk_method_on on; const char *name, *hint; } hints[] = {
+        { TK_ON_LIST, "push", ": add an item with list = [...list, x]" },
+        { TK_ON_BYTES, "push", ": add a byte with b = [...b, x]" },
+        { TK_ON_MAP, "set", ": set a value with m[k] = v" },
+        { TK_ON_MAP, "get", ": read a value with m[k], which is none if k isn't there" },
+        { TK_ON_MAP, "delete", ": take a key out with m = m.without(k)" },
+    };
+    static const char *const what[] = {
+        [TK_ON_STRING] = "a string has", [TK_ON_LIST] = "a list has", [TK_ON_BYTES] = "bytes have",
+        [TK_ON_MAP] = "a map has",
+    };
+    const char *hint = "";
+    for (usize i = 0; i < sizeof(hints) / sizeof(hints[0]); i++)
+        if (hints[i].on == on && is_word(f->text, f->len, hints[i].name))
+            hint = hints[i].hint;
+    fail(c, f, "%s no function %s%s", what[on], name_of(c, f), hint);
+}
+
+/* s.NAME(...), list.NAME(...), b.NAME(...) and m.NAME(...) from the table
+ * in methods.h. */
+static struct tk_type *method_call(C *c, struct tk_node *n, struct tk_type *recv, enum tk_method_on on)
 {
     struct tk_node *f = n->a;
-    const struct tk_method *m = tk_method_find(list, f->text, f->len);
-    struct tk_type *of = list && real(recv)->of ? real(recv)->of : BAD;
+    const struct tk_method *m = tk_method_find(on, f->text, f->len);
+    struct tk_type *r = real(recv);
+    struct tk_type *of = on == TK_ON_BYTES ? &basic[T_INT] : (on == TK_ON_LIST || on == TK_ON_MAP) && r->of ? r->of : BAD;
+    struct tk_type *key = on == TK_ON_MAP && r->key ? r->key : BAD;
     if (!m) {
-        fail(c, f, list ? "a list has no function %s" : "a string has no function %s", name_of(c, f));
+        no_method(c, f, on);
         for (usize i = 0; i < n->count; i++)
             value(c, n->items[i], NULL);
         return BAD;
@@ -1228,7 +1303,8 @@ static struct tk_type *method_call(C *c, struct tk_node *n, struct tk_type *recv
     for (usize i = 0; i < n->count; i++) {
         struct tk_node *arg = n->items[i];
         char code = i < most ? m->inputs[i] : 0;
-        struct tk_type *want = code == 's' ? &basic[T_STRING] : code == 'i' ? &basic[T_INT] : code == 'T' ? of : NULL;
+        struct tk_type *want = code == 's' ? &basic[T_STRING] : code == 'i' ? &basic[T_INT] : code == 'T' ? of :
+                               code == 'k' ? key : NULL;
         if (code == 'F') {
             struct tk_field fields[3];
             item_fields(fields, recv);
@@ -1241,6 +1317,8 @@ static struct tk_type *method_call(C *c, struct tk_node *n, struct tk_type *recv
             struct tk_type *v = single(c, arg, want);
             if (want)
                 expect(c, arg, v, want, where ? where : "this");
+            if (on == TK_ON_BYTES && is_word(m->name, strlen(m->name), "with") && i == 1)
+                byte_size(c, arg);
         }
     }
     struct tk_type *t;
@@ -1251,8 +1329,10 @@ static struct tk_type *method_call(C *c, struct tk_node *n, struct tk_type *recv
     case 'L': return recv;
     case 'N': return with_none(c, of);
     case 'S':
+    case 'K':
+    case 'V':
         t = new_type(c, T_LIST);
-        t->of = &basic[T_STRING];
+        t->of = m->output == 'S' ? &basic[T_STRING] : m->output == 'K' ? key : of;
         return t;
     default:  return BAD;
     }
@@ -1271,7 +1351,7 @@ static struct tk_type *list_call(C *c, struct tk_node *n, struct tk_type *l)
     if (is_word(f->text, f->len, "reduce"))
         return list_reduce(c, n, l);
     if (!with && !spliced)
-        return method_call(c, n, l, true);
+        return method_call(c, n, l, TK_ON_LIST);
     if ((with && n->count != 2) || (spliced && n->count < 2))
         fail(c, n, with ? "with takes 2 values: a place and an item, as in names.with(0, \"Sam\")"
                         : "toSpliced takes a start, how many to take out, then any items to put in");
@@ -1322,9 +1402,13 @@ static struct tk_type *call(C *c, struct tk_node *n)
             f->type = l;                        /* what the function belongs to */
             return list_call(c, n, l);
         }
+        if (real(l)->kind == T_BYTES || real(l)->kind == T_MAP) {
+            f->type = l;
+            return method_call(c, n, l, real(l)->kind == T_BYTES ? TK_ON_BYTES : TK_ON_MAP);
+        }
         if (real(l)->kind != T_BAD && is_text(l) && !has_none(l)) {
             f->type = l;
-            return method_call(c, n, l, false);
+            return method_call(c, n, l, TK_ON_STRING);
         }
         return call_value(c, n, f->type = member_of(c, f, l));    /* a field holding a function */
     }
@@ -1334,8 +1418,10 @@ static struct tk_type *call(C *c, struct tk_node *n)
     static const struct { const char *word; enum tk_type_kind to; unsigned from; } conversions[] = {
         { "int", T_INT, 1u << T_INT | 1u << T_FLOAT },
         { "float", T_FLOAT, 1u << T_INT | 1u << T_FLOAT },
-        { "string", T_STRING, 1u << T_INT | 1u << T_FLOAT | 1u << T_BOOL | 1u << T_STRING | 1u << T_TEXT | 1u << T_ERROR },
+        { "string", T_STRING, 1u << T_INT | 1u << T_FLOAT | 1u << T_BOOL | 1u << T_STRING | 1u << T_TEXT | 1u << T_ERROR |
+                              1u << T_BYTES },
         { "error", T_ERROR, 1u << T_STRING | 1u << T_TEXT },
+        { "bytes", T_BYTES, 1u << T_STRING | 1u << T_TEXT },      /* its UTF-8 */
     };
     for (usize k = 0; k < sizeof(conversions) / sizeof(conversions[0]); k++) {
         if (!is_word(f->text, f->len, conversions[k].word))
@@ -1358,8 +1444,9 @@ static struct tk_type *call(C *c, struct tk_node *n)
             return results(c, two, 2);
         }
         if (vk != T_BAD && !(conversions[k].from & 1u << vk))
-            fail(c, n->items[0], "%s(...) can't turn %s into %s", conversions[k].word, type_words(c, v),
-                 conversions[k].word);
+            fail(c, n->items[0], "%s(...) can't turn %s into %s%s", conversions[k].word, type_words(c, v),
+                 conversions[k].word, to == T_BYTES ? ": bytes(...) gives text's UTF-8; for numbers, write them "
+                 "as a list, as in let b: bytes = [72, 105];" : "");
         return &basic[conversions[k].to];
     }
     struct sym *s = lookup(c, f->text, f->len);
@@ -1407,7 +1494,7 @@ static bool holds_function(struct tk_type *t, int depth)
     struct tk_type *r = real(t);
     if (depth > TK_MAX_DEPTH || r->kind == T_FUNCTION)
         return r->kind == T_FUNCTION;
-    if (r->kind == T_LIST)
+    if (r->kind == T_LIST || r->kind == T_MAP)
         return r->of && holds_function(r->of, depth + 1);
     for (usize i = 0; r->kind == T_RECORD && i < r->field_count; i++)
         if (holds_function(r->fields[i].type, depth + 1))
@@ -1417,6 +1504,38 @@ static bool holds_function(struct tk_type *t, int depth)
             return true;
     return false;
 }
+
+/* A shift by a number written out must be 0 to 63 places; one worked
+ * out as the program runs is checked then. */
+static OUT_OF_LINE void shift_size(C *c, struct tk_node *by)
+{
+    bool minus = by && by->kind == N_UNARY && by->op == TK_MINUS && by->a && by->a->kind == N_INT;
+    if (minus && by->a->value != 0)
+        fail(c, by, "a shift moves 0 to 63 places, and this is -%llu", (unsigned long long)by->a->value);
+    else if (by && by->kind == N_INT && by->value > 63)
+        fail(c, by, "a shift moves 0 to 63 places, and this is %llu", (unsigned long long)by->value);
+}
+
+/* & | ^ << >> >>> work on ints only: say what to use instead. */
+static OUT_OF_LINE struct tk_type *bits(C *c, struct tk_node *n, struct tk_type *a, struct tk_type *b)
+{
+    const char *op = tk_tok_name(n->op);
+    if (is_kind(a, T_INT) && is_kind(b, T_INT)) {
+        if (n->op == TK_SHL || n->op == TK_SHR || n->op == TK_USHR)
+            shift_size(c, n->b);
+        return &basic[T_INT];
+    }
+    const char *hint = "";
+    if (is_kind(a, T_BOOL) && is_kind(b, T_BOOL))
+        hint = n->op == TK_AMP ? ": to join two bools, use &&" : n->op == TK_BAR ? ": to join two bools, use ||" :
+               n->op == TK_CARET ? ": to ask if two bools differ, use !=" : "";
+    else if (is_number(a) && is_number(b))
+        hint = ": make a decimal whole first, as in int(x)";
+    fail(c, n, "%s works on whole numbers (int), not %s and %s%s", op, type_words(c, a), type_words(c, b), hint);
+    return &basic[T_INT];
+}
+
+static struct tk_type *binary_of(C *c, struct tk_node *n, struct tk_type *a, struct tk_type *b);
 
 static struct tk_type *binary(C *c, struct tk_node *n)
 {
@@ -1430,8 +1549,18 @@ static struct tk_type *binary(C *c, struct tk_node *n)
         b = single(c, n->b, NULL);
         leave(c, was);
     } else {
-        b = single(c, n->b, NULL);
+        /* b == [0x7F, 0x45]: the list is read as bytes, as b is. And
+         * a ?? [] gives [] a's type, as a let's type would. */
+        bool raw = (n->op == TK_EQ || n->op == TK_NE) && real(a)->kind == T_BYTES;
+        b = single(c, n->b, raw ? a : n->op == TK_NONE_OR && has_none(a) ? without_none(c, a) : NULL);
     }
+    return binary_of(c, n, a, b);
+}
+
+/* What a op b gives, a's and b's types worked out (n->a and n->b are
+ * only looked at for messages and shifts). */
+static struct tk_type *binary_of(C *c, struct tk_node *n, struct tk_type *a, struct tk_type *b)
+{
     const char *op = tk_tok_name(n->op);
     bool compares = n->op == TK_AND || n->op == TK_OR || n->op == TK_EQ || n->op == TK_NE ||
                     n->op == TK_LT || n->op == TK_LE || n->op == TK_GT || n->op == TK_GE;
@@ -1473,6 +1602,9 @@ static struct tk_type *binary(C *c, struct tk_node *n)
             fail(c, n, "%s compares two numbers or two strings, not %s and %s", op, type_words(c, a),
                  type_words(c, b));
         return &basic[T_BOOL];
+    case TK_AMP: case TK_BAR: case TK_CARET:
+    case TK_SHL: case TK_SHR: case TK_USHR:
+        return bits(c, n, a, b);
     case TK_PLUS:
         if (is_text(a) && is_text(b))
             return &basic[T_STRING];
@@ -1484,7 +1616,13 @@ static struct tk_type *binary(C *c, struct tk_node *n)
         /* fall through */
     default:
         if (!is_number(a) || !is_number(b)) {
-            fail(c, n, "%s works on numbers, not %s and %s", op, type_words(c, a), type_words(c, b));
+            bool joins = n->op == TK_PLUS && (is_kind(a, T_LIST) || is_kind(a, T_BYTES)) && fits(b, a);
+            bool maybe = (has_none(a) && is_number(without_none(c, a)) && is_number(b)) ||
+                         (has_none(b) && is_number(without_none(c, b)) && is_number(a));
+            fail(c, n, "%s works on numbers, not %s and %s%s", op, type_words(c, a), type_words(c, b),
+                 joins ? ": to join them, use [...a, ...b]" :
+                 maybe ? ": this may be none (as m[k] is, for a key that isn't there): give a value for none "
+                         "with ??, as in (x ?? 0)" : "");
             return BAD;
         }
         if (n->op == TK_SLASH)
@@ -1493,18 +1631,46 @@ static struct tk_type *binary(C *c, struct tk_node *n)
     }
 }
 
+/* Bytes written as a list: [0x7F, 0x45], [...b, x] (Paul's choice A, 12
+ * Dec 2026). Each item an int, 0 to 255 if written out; each ... bytes. */
+static OUT_OF_LINE void byte_item(C *c, struct tk_node *item, struct tk_type *l)
+{
+    if (item->kind == N_SPREAD) {
+        if (real(l)->kind != T_BYTES && real(l)->kind != T_BAD)
+            fail(c, item->a, "... in bytes takes bytes, and this is %s", type_words(c, l));
+        return;
+    }
+    struct tk_type *v = single(c, item, &basic[T_INT]);
+    if (!is_kind(v, T_INT))
+        fail(c, item, "bytes hold whole numbers, 0 to 255 (int), and this is %s", type_words(c, v));
+    else
+        byte_size(c, item);
+}
+
 static struct tk_type *list_value(C *c, struct tk_node *n, struct tk_type *want)
 {
     struct tk_type *t = new_type(c, T_LIST);
     struct tk_type *of = want && real(want)->kind == T_LIST ? real(want)->of : NULL;
     t->of = of;                                 /* [] where a string[] is wanted is a string[] */
     bool kept = false;                          /* a ...list's items are in, as they are */
+    /* Bytes where bytes are wanted, or starting with ...b where nothing says. */
+    bool raw = want && real(without_none(c, want))->kind == T_BYTES;
     for (usize i = 0; i < n->count; i++) {
         struct tk_node *item = n->items[i];
         struct tk_type *v;
+        if (raw && item->kind != N_SPREAD) {
+            byte_item(c, item, NULL);
+            continue;
+        }
         if (item->kind == N_SPREAD) {           /* ...list: its items, kept as they are */
-            struct tk_type *l = single(c, item->a, want && real(want)->kind == T_LIST ? want : NULL);
+            struct tk_type *l = single(c, item->a, raw ? &basic[T_BYTES] : want && real(want)->kind == T_LIST ? want : NULL);
             item->type = l;
+            if (!raw && i == 0 && !want && real(l)->kind == T_BYTES)
+                raw = true;
+            if (raw) {
+                byte_item(c, item, l);
+                continue;
+            }
             if (real(l)->kind == T_BAD)
                 continue;
             if (real(l)->kind != T_LIST) {
@@ -1530,7 +1696,7 @@ static struct tk_type *list_value(C *c, struct tk_node *n, struct tk_type *want)
                 fail(c, n->items[i], "this list holds %s, and this is %s", type_words(c, t->of), type_words(c, v));
         }
     }
-    return t;
+    return raw ? &basic[T_BYTES] : t;
 }
 
 static struct tk_type *record_value(C *c, struct tk_node *n, struct tk_type *want)
@@ -1609,11 +1775,16 @@ static struct tk_type *member_of(C *c, struct tk_node *n, struct tk_type *t)
         return BAD;
     }
     bool text = is_text(r);
-    if ((r->kind == T_LIST || text) && is_word(n->text, n->len, "length"))
+    if ((r->kind == T_LIST || r->kind == T_BYTES || text) && is_word(n->text, n->len, "length"))
         return &basic[T_INT];
     if (text && is_word(n->text, n->len, "bytes"))
         return &basic[T_INT];
-    fail(c, n, "%s has no field %s", type_words(c, t), name_of(c, n));
+    if (r->kind == T_MAP && is_word(n->text, n->len, "size"))
+        return &basic[T_INT];
+    if (r->kind == T_MAP && is_word(n->text, n->len, "length"))
+        fail(c, n, "a map has no field length: how many keys it has is its size, as in m.size");
+    else
+        fail(c, n, "%s has no field %s", type_words(c, t), name_of(c, n));
     return BAD;
 }
 
@@ -1795,8 +1966,9 @@ static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want)
         for (usize i = 0; i < n->count; i++) {
             struct tk_type *v = single(c, n->items[i], NULL);
             enum tk_type_kind k = real(v)->kind;
-            if (k != T_INT && k != T_FLOAT && k != T_BOOL && k != T_STRING && k != T_TEXT && k != T_BAD)
-                fail(c, n->items[i], "a template shows numbers, bools and strings, not %s", type_words(c, v));
+            if (k != T_INT && k != T_FLOAT && k != T_BOOL && !is_text(v) && k != T_BAD)
+                fail(c, n->items[i], "a template shows numbers, bools and strings, not %s%s", type_words(c, v),
+                     k == T_BYTES ? ": for the text bytes hold, use string(b)" : "");
         }
         t = &basic[T_STRING];
         break;
@@ -1825,9 +1997,15 @@ static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want)
                 fail(c, n, "! turns a bool round, and this is %s", type_words(c, t));
             if (n->op == TK_MINUS && !is_number(t))
                 fail(c, n, "- works on numbers, and this is %s", type_words(c, t));
+            if (n->op == TK_TILDE && !is_kind(t, T_INT))
+                fail(c, n, "~ turns over the bits of a whole number (int), and this is %s%s", type_words(c, t),
+                     is_kind(t, T_BOOL) ? ": to turn a bool round, use !" :
+                     is_number(t) ? ": make a decimal whole first, as in int(x)" : "");
         }
         if (n->op == TK_NOT)
             t = &basic[T_BOOL];
+        if (n->op == TK_TILDE)
+            t = &basic[T_INT];
         break;
     case N_BINARY:
         t = binary(c, n);
@@ -1863,16 +2041,25 @@ static struct tk_type *value(C *c, struct tk_node *n, struct tk_type *want)
         t = member(c, n);
         break;
     case N_INDEX: {
-        struct tk_type *l = single(c, n->a, NULL), *i = single(c, n->b, NULL);
+        struct tk_type *l = single(c, n->a, NULL);
+        if (real(l)->kind == T_MAP) {           /* m[k]: its value, or none if k isn't there */
+            struct tk_type *k = single(c, n->b, real(l)->key);
+            expect(c, n->b, k, real(l)->key, "a key of this map");
+            t = with_none(c, real(l)->of);
+            break;
+        }
+        struct tk_type *i = single(c, n->b, NULL);
         if (!is_kind(i, T_INT))
             fail(c, n->b, "an index is an int, not %s", type_words(c, i));
         if (real(l)->kind == T_LIST)
             t = real(l)->of ? real(l)->of : BAD;
+        else if (real(l)->kind == T_BYTES)
+            t = &basic[T_INT];
         else if (real(l)->kind != T_BAD && is_text(l))
             t = &basic[T_STRING];       /* one character */
         else {
             if (real(l)->kind != T_BAD)
-                fail(c, n, "only a list or a string has items, and this is %s", type_words(c, l));
+                fail(c, n, "only a list, bytes, a map or a string has items, and this is %s", type_words(c, l));
             t = BAD;
         }
         break;
@@ -2006,7 +2193,19 @@ static void declaration(C *c, struct tk_node *n, bool top)
     }
 }
 
-/* What can be set: a variable, a field of one, an item of one. */
+/* m[k].lives = 1 and m[k][i] = 1 are refused: a map's value is set as a
+ * whole. */
+static OUT_OF_LINE bool in_map(C *c, struct tk_node *t)
+{
+    if (!t || t->kind != N_INDEX || !t->a || !t->a->type || real(t->a->type)->kind != T_MAP)
+        return false;
+    fail(c, t, "a value inside a map can't be changed where it is: copy it out, change the copy, "
+               "then put it back with m[k] = copy");
+    return true;
+}
+
+/* What can be set: a variable, a field of one, an item of one, a map's
+ * value (m[k], its value's type: setting it never sets none). */
 static struct tk_type *target(C *c, struct tk_node *t)
 {
     if (!t)
@@ -2031,7 +2230,9 @@ static struct tk_type *target(C *c, struct tk_node *t)
             return BAD;
         }
         target(c, t->a);
-        if ((is_word(t->text, t->len, "length") || is_word(t->text, t->len, "bytes"))
+        if (in_map(c, t->a))
+            return BAD;
+        if ((is_word(t->text, t->len, "length") || is_word(t->text, t->len, "bytes") || is_word(t->text, t->len, "size"))
             && real(t->a->type)->kind != T_RECORD) {
             fail(c, t, ".%.*s can't be set", (int)t->len, t->text);
             return BAD;
@@ -2040,11 +2241,16 @@ static struct tk_type *target(C *c, struct tk_node *t)
     }
     if (t->kind == N_INDEX) {
         target(c, t->a);
+        if (in_map(c, t->a))
+            return BAD;
         if (real(t->a->type)->kind != T_BAD && is_text(t->a->type)) {
             fail(c, t, "a string's characters can't be set one at a time: make a new string");
             return BAD;
         }
-        return value(c, t, NULL);
+        struct tk_type *v = value(c, t, NULL);
+        if (real(t->a->type)->kind == T_MAP && real(v)->kind != T_BAD)
+            return t->type = real(t->a->type)->of;
+        return v;
     }
     return BAD;                         /* the parser has said why */
 }
@@ -2058,22 +2264,29 @@ static void assignment(C *c, struct tk_node *n)
         types[i] = target(c, n->items[i]);
     if (n->count == 1) {
         struct tk_type *v = single(c, n->b, types[0]);
-        if (n->op == TK_ASSIGN) {
-            const char *where = n->items[0] && n->items[0]->kind == N_NAME ? name_of(c, n->items[0]) : "this";
+        struct tk_node *t = n->items[0];
+        bool map_value = t && t->kind == N_INDEX && t->a && t->a->type && real(t->a->type)->kind == T_MAP;
+        if (n->op == TK_ASSIGN && map_value && real(v)->kind == T_NONE && !has_none(types[0])) {
+            fail(c, n->b, "a map's value can't be set to none: to take the key out, use m = m.without(k)");
+        } else if (n->op == TK_ASSIGN) {
+            const char *where = t && t->kind == N_NAME ? name_of(c, t) : map_value ? "a value of this map" : "this";
             struct sym *s = n->items[0] && n->items[0]->kind == N_NAME ? lookup(c, n->items[0]->text, n->items[0]->len) : NULL;
             if (s && s->narrowed_line && real(v)->kind == T_NONE)
                 fail(c, n->b, "%s was checked for none on line %u, so here it can't be set to none",
                      where, s->narrowed_line);
             else
                 expect(c, n->b, v, types[0], where);
+            if (t && t->kind == N_INDEX && t->a && t->a->type && real(t->a->type)->kind == T_BYTES)
+                byte_size(c, n->b);
         } else if (n->text && !is_number(types[0])) {
             fail(c, n->items[0], "%.*s works on a whole number or a decimal, and this is %s", (int)n->len, n->text,
                  type_words(c, types[0]));
         } else {
+            /* m[k] += 1 starts from an empty value (0, "") when k isn't
+             * there (Paul's choice, 12 Dec 2026), so it works on V. */
             struct tk_node op = { .kind = N_BINARY, .line = n->line, .col = n->col, .a = n->items[0], .b = n->b };
-            op.op = n->op == TK_PLUS_EQ ? TK_PLUS : n->op == TK_MINUS_EQ ? TK_MINUS : n->op == TK_STAR_EQ ? TK_STAR :
-                    n->op == TK_SLASH_EQ ? TK_SLASH : TK_PERCENT;
-            struct tk_type *t = binary(c, &op);
+            op.op = tk_plain_op(n->op);
+            struct tk_type *t = binary_of(c, &op, types[0], v);
             expect(c, n->b, t, types[0], "the result");
         }
         return;
@@ -2233,8 +2446,13 @@ static void statement(C *c, struct tk_node *n)
         struct tk_type *l = single(c, n->a, NULL), *item = BAD;
         if (real(l)->kind == T_LIST && real(l)->of)
             item = real(l)->of;
+        else if (real(l)->kind == T_BYTES)
+            item = &basic[T_INT];
+        else if (real(l)->kind == T_MAP)
+            fail(c, n->a, "for ... of walks through a list, and this is a map: walk its keys or its values, "
+                          "as in for (const k of m.keys())");
         else if (real(l)->kind != T_BAD && real(l)->kind != T_LIST)
-            fail(c, n->a, "for ... of walks through a list, and this is %s", type_words(c, l));
+            fail(c, n->a, "for ... of walks through a list or bytes, and this is %s", type_words(c, l));
         enter(c);
         struct tk_node *v = alloc(c, sizeof(*v));   /* the loop's name, as a variable */
         if (v) {

@@ -28,6 +28,10 @@ enum tk_tok {
     TK_PLUS, TK_MINUS, TK_STAR, TK_SLASH, TK_PERCENT,
     TK_ASSIGN, TK_PLUS_PLUS, TK_MINUS_MINUS, TK_PLUS_EQ, TK_MINUS_EQ, TK_STAR_EQ, TK_SLASH_EQ, TK_PERCENT_EQ,
     TK_EQ, TK_NE, TK_LT, TK_LE, TK_GT, TK_GE, TK_AND, TK_OR, TK_NOT,
+    /* Bits, on ints: & (and | is TK_BAR, as in types) ^ ~ << >> >>>, and
+     * their = forms */
+    TK_AMP, TK_CARET, TK_TILDE, TK_SHL, TK_SHR, TK_USHR,
+    TK_AMP_EQ, TK_BAR_EQ, TK_CARET_EQ, TK_SHL_EQ, TK_SHR_EQ, TK_USHR_EQ,
     TK_QUESTION, TK_NONE_OR, TK_MAYBE_DOT,     /* ? ?? ?. */
     TK_COUNT
 };
@@ -56,5 +60,9 @@ struct tk_token tk_lex_next(struct tk_lexer *lx);
 
 /* How a token kind is written, for messages: "';'", "'while'", "a name". */
 const char *tk_tok_name(enum tk_tok kind);
+
+/* The operator inside one that sets: TK_PLUS for TK_PLUS_EQ, TK_SHL for
+ * TK_SHL_EQ. Any other kind is given back as it is. */
+enum tk_tok tk_plain_op(enum tk_tok kind);
 
 #endif

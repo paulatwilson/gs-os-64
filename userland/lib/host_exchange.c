@@ -181,3 +181,74 @@ int host_get(const char *directory, const char *name, const char *destination)
     gs_free_memory(data);
     return err;
 }
+
+/* "<count>\n" at the start of a clipboard answer; the rest is the text. */
+static int read_count(const char *data, u64 size, i64 *count, u64 *used)
+{
+    i64 n = 0;
+    u64 i = 0;
+    for (; i < size && data[i] >= '0' && data[i] <= '9'; i++)
+        n = n * 10 + (data[i] - '0');
+    if (!i || n < 0)
+        return GS_ERR_IO;
+    if (used) {
+        if (i >= size || data[i] != '\n')
+            return GS_ERR_IO;
+        *used = i + 1;
+    } else if (i != size) {
+        return GS_ERR_IO;
+    }
+    *count = n;
+    return GS_OK;
+}
+
+int host_clip_get(i64 since, i64 *count, char **text, u64 *length)
+{
+    char request[40];
+    snprintf(request, sizeof(request), "CLIPGET %lld\n", (long long)since);
+    char *data;
+    u64 size, used;
+    int err = request_data(request, &data, &size);
+    if (err)
+        return err;
+    err = read_count(data, size, count, &used);
+    *text = NULL;
+    *length = 0;
+    if (!err && *count != since) {
+        /* Move the text to the front, keeping the end 0. */
+        memmove(data, data + used, size - used + 1);
+        *text = data;
+        *length = size - used;
+        return GS_OK;
+    }
+    gs_free_memory(data);
+    return err;
+}
+
+int host_clip_put(const char *text, u64 length, i64 *count)
+{
+    if (length > HOST_FILE_LIMIT)
+        return GS_ERR_TOO_BIG;
+    int err = (int)gs_exchange(GS_EXCHANGE_OPEN, NULL, 0);
+    if (err)
+        return err;
+    char request[40];
+    snprintf(request, sizeof(request), "CLIPPUT %llu\n", (unsigned long long)length);
+    err = host_transfer(GS_EXCHANGE_WRITE, request, strlen(request));
+    if (!err)
+        err = host_reply(NULL);
+    if (!err && length)
+        err = host_transfer(GS_EXCHANGE_WRITE, (void *)text, length);
+    u64 size = 0;
+    if (!err)
+        err = host_reply(&size);
+    char answer[24];
+    if (!err && size >= sizeof(answer))
+        err = GS_ERR_IO;
+    if (!err)
+        err = host_transfer(GS_EXCHANGE_READ, answer, size);
+    if (!err)
+        err = read_count(answer, size, count, NULL);
+    gs_exchange(GS_EXCHANGE_CLOSE, NULL, 0);
+    return err;
+}

@@ -1,0 +1,227 @@
+// Checking let, const and setting (tinker/check.c, written again in
+// Tinker): what each name is set to, and what can be set.
+
+import { plainOp } from "reader/tokens";
+import { Checker, SymKind, tBad, fail, nameOf, real, kindOf, typeWords } from "checker/types";
+import { isNumber, isText, hasNone, widen, hasEmpty } from "checker/fitting";
+import { findIn, lookup, declare, writtenType } from "checker/names";
+import { one, single, expect, member, value } from "checker/values";
+import { byteSize, binaryOf } from "checker/operators";
+
+export function declaration(c: Checker, n: int, top: bool): Checker {
+    let node = c.nodes[n];
+    let vars = node.items;
+    let count = vars.length;
+    let want = 0;
+    if (count == 1 && c.nodes[vars[0]].a != 0) {
+        c, want = writtenType(c, c.nodes[vars[0]].a);
+    }
+    let v = 0;
+    if (node.b != 0) {
+        c, v = value(c, node.b, want);
+        let k = c.types[v].kind;
+        if (count > 1 && k != "results" && k != "bad") {
+            c = fail(c, node.b, `this gives back one thing, and there are ${count} names to set`);
+            v = tBad;
+        } else if (count > 1 && k == "results" && c.types[v].items.length != count) {
+            c = fail(c, node.b, `this gives back ${c.types[v].items.length} things (${typeWords(c, v)}), and there are ${count} names to set`);
+            v = tBad;
+        } else if (count == 1) {
+            c, v = one(c, node.b, v);
+        }
+    }
+    for (let i = 0; i < count; i++) {
+        let named = vars[i];
+        let name = nameOf(c, named);
+        let got = v;
+        if (v != 0 && c.types[v].kind == "results") {
+            got = c.types[v].items[i];
+        }
+        let ty = tBad;
+        if (c.nodes[named].a != 0) {
+            if (count == 1) {
+                ty = want;
+            } else {
+                c, ty = writtenType(c, c.nodes[named].a);
+            }
+            if (got != 0) {
+                c = expect(c, node.b, got, ty, name);
+            } else if (!hasEmpty(c, ty, 0)) {
+                c = fail(c, named, `give ${name} a starting value: ${typeWords(c, ty)} has no empty one`);
+            }
+        } else {
+            if (got != 0) {
+                c, ty = widen(c, got, 0);
+            }
+            let r = c.types[real(c, ty)];
+            if (r.kind == "none" || (r.kind == "list" && r.of == 0)) {
+                let example = r.kind == "none" ? "Player | none = none" : "string[] = []";
+                c = fail(c, named, `give ${name} a type, as in let ${name}: ${example};`);
+                ty = tBad;
+            }
+        }
+        c.nodes[named].type = ty;
+        if (top) {
+            c.nodes[named].global = true;             // never boxed: every function can reach it
+            let s = findIn(c, c.modules[c.mod].top, c.nodes[named].text);
+            if (s >= 0 && c.syms[s].node == named) {
+                c.syms[s].type = ty;
+                c.syms[s].ready = true;
+            }
+        } else {
+            let skip = 0;
+            let sk: SymKind = "const";
+            if (node.kind == "let") {
+                sk = "var";
+            }
+            c, skip = declare(c, sk, named, ty);
+        }
+    }
+    return c;
+}
+
+// m[k].lives = 1 and m[k][i] = 1 are refused: a map's value is set as a
+// whole.
+function inMap(c: Checker, t: int): Checker, bool {
+    if (t == 0 || c.nodes[t].kind != "index") {
+        return c, false;
+    }
+    let a = c.nodes[t].a;
+    if (a == 0 || c.nodes[a].type == 0 || kindOf(c, c.nodes[a].type) != "map") {
+        return c, false;
+    }
+    c = fail(c, t, "a value inside a map can't be changed where it is: copy it out, change the copy, " +
+                   "then put it back with m[k] = copy");
+    return c, true;
+}
+
+// What can be set: a variable, a field of one, an item of one, a map's
+// value (m[k], its value's type: setting it never sets none).
+function target(c: Checker, t: int): Checker, int {
+    if (t == 0) {
+        return c, tBad;
+    }
+    let node = c.nodes[t];
+    let skip = 0;
+    let stuck = false;
+    if (node.kind == "name") {
+        let s = lookup(c, node.text);
+        let name = nameOf(c, t);
+        if (s >= 0 && c.syms[s].kind == "const") {
+            c = fail(c, t, `${name} is a const, so it can't be changed`);
+        } else if (s >= 0 && c.syms[s].kind != "var") {
+            c = fail(c, t, `${name} is a ${c.syms[s].kind == "func" ? "function" : "type"}, not a variable`);
+        }
+        if (s < 0 || c.syms[s].kind != "var") {
+            if (s < 0) {
+                c = fail(c, t, `unknown name: ${name}`);
+            }
+            return c, tBad;
+        }
+        return value(c, t, 0);
+    }
+    if (node.kind == "member") {
+        if (node.op == "?.") {
+            c = fail(c, t, `?. can't be set: check for none first, as in if (p != none) { p.${node.text} = ... }`);
+            return c, tBad;
+        }
+        c, skip = target(c, node.a);
+        c, stuck = inMap(c, node.a);
+        if (stuck) {
+            return c, tBad;
+        }
+        if ((node.text == "length" || node.text == "bytes" || node.text == "size") &&
+            kindOf(c, c.nodes[node.a].type) != "record") {
+            c = fail(c, t, `.${node.text} can't be set`);
+            return c, tBad;
+        }
+        let ty = 0;
+        c, ty = member(c, t);
+        c.nodes[t].type = ty;
+        return c, ty;
+    }
+    if (node.kind == "index") {
+        c, skip = target(c, node.a);
+        c, stuck = inMap(c, node.a);
+        if (stuck) {
+            return c, tBad;
+        }
+        let at = c.nodes[node.a].type;
+        if (kindOf(c, at) != "bad" && isText(c, at)) {
+            c = fail(c, t, "a string's characters can't be set one at a time: make a new string");
+            return c, tBad;
+        }
+        let v = 0;
+        c, v = value(c, t, 0);
+        at = c.nodes[node.a].type;
+        if (kindOf(c, at) == "map" && kindOf(c, v) != "bad") {
+            let of = c.types[real(c, at)].of;
+            c.nodes[t].type = of;
+            return c, of;
+        }
+        return c, v;
+    }
+    return c, tBad;                             // the reader has said why
+}
+
+export function assignment(c: Checker, n: int): Checker {
+    let node = c.nodes[n];
+    let types: int[] = [];
+    for (const item of node.items) {
+        let t = 0;
+        c, t = target(c, item);
+        types = [...types, t];
+    }
+    if (node.items.length == 1) {
+        let v = 0;
+        c, v = single(c, node.b, types[0]);
+        let t = node.items[0];
+        let a = t != 0 && c.nodes[t].kind == "index" ? c.nodes[t].a : 0;
+        let mapValue = a != 0 && c.nodes[a].type != 0 && kindOf(c, c.nodes[a].type) == "map";
+        if (node.op == "=" && mapValue && kindOf(c, v) == "none" && !hasNone(c, types[0])) {
+            c = fail(c, node.b, "a map's value can't be set to none: to take the key out, use m = m.without(k)");
+        } else if (node.op == "=") {
+            let where = "this";
+            if (t != 0 && c.nodes[t].kind == "name") {
+                where = nameOf(c, t);
+            } else if (mapValue) {
+                where = "a value of this map";
+            }
+            let s = -1;
+            if (t != 0 && c.nodes[t].kind == "name") {
+                s = lookup(c, c.nodes[t].text);
+            }
+            if (s >= 0 && c.syms[s].narrowedLine != 0 && kindOf(c, v) == "none") {
+                c = fail(c, node.b, `${where} was checked for none on line ${c.syms[s].narrowedLine}, so here it can't be set to none`);
+            } else {
+                c = expect(c, node.b, v, types[0], where);
+            }
+            if (a != 0 && c.nodes[a].type != 0 && kindOf(c, c.nodes[a].type) == "bytes") {
+                c = byteSize(c, node.b);
+            }
+        } else if (node.text != "" && !isNumber(c, types[0])) {
+            c = fail(c, t, `${node.text} works on a whole number or a decimal, and this is ${typeWords(c, types[0])}`);
+        } else {
+            // m[k] += 1 starts from an empty value (0, "") when k isn't
+            // there (Paul's choice, 12 Dec 2026), so it works on V.
+            let got = 0;
+            c, got = binaryOf(c, n, plainOp(node.op), node.b, types[0], v);
+            c = expect(c, node.b, got, types[0], "the result");
+        }
+        return c;
+    }
+    let v = 0;
+    c, v = value(c, node.b, 0);
+    let k = c.types[v].kind;
+    if (k == "bad") {
+        return c;
+    }
+    if (k != "results" || c.types[v].items.length != node.items.length) {
+        c = fail(c, node.b, `this gives back ${typeWords(c, v)}, and there are ${node.items.length} things to set`);
+        return c;
+    }
+    for (let i = 0; i < node.items.length; i++) {
+        c = expect(c, node.items[i], c.types[v].items[i], types[i], "this");
+    }
+    return c;
+}

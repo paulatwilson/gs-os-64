@@ -1,5 +1,5 @@
 // Slice 2, piece 3: the Maths library. The output must be exactly maths.expected.
-import { sqrt, abs, floor, ceil, round, pow, sin, cos, tan, atan2, log, exp, pi } from "Maths";
+import { sqrt, abs, floor, ceil, round, pow, sin, cos, tan, atan2, log, exp, pi, floatBits, bitsFloat } from "Maths";
 
 print(string(sqrt(2)));
 print(string(sqrt(16)));
@@ -26,6 +26,14 @@ print(string(round(tan(pi / 4) * 1000000)));
 print(string(round(atan2(1, 1) * 4 * 1000000)));
 print(string(round(log(10) * 1000000)));
 print(string(round(exp(1) * 1000000)));
+
+// A decimal's 64 bits, and back.
+print(string(floatBits(1.0)));
+print(string(floatBits(-2.5)));
+print(string(floatBits(pi)));
+print(string(bitsFloat(4591870180066957722)));
+print(string(bitsFloat(floatBits(pi)) == pi));
+print(string(floatBits(bitsFloat(1))));
 
 print("Now the square root of -1:");
 print(string(sqrt(-1)));

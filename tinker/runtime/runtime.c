@@ -95,6 +95,8 @@ void tk_rt_stop(const char *file, i64 line, i64 why)
                                "most that aren't drums, each instrument 0 to 127 or drums; a sung line has a note "
                                "or more, each pitch 1 to 127",
         [TK_STOP_TWO_SEARCHES] = "a list has one search box at most",
+        [TK_STOP_SHIFT] = "a shift moves 0 to 63 places",
+        [TK_STOP_NOT_A_BYTE] = "a byte is 0 to 255",
     };
     const char *what = why > 0 && (usize)why < sizeof(words) / sizeof(words[0]) && words[why] ? words[why]
                                                                                             : "something went wrong";
@@ -147,6 +149,10 @@ void tk_rt_release(void *value)
     }
     if (v->shape->kind == TK_SHAPE_BOX) {
         tk_rt_free_box(value);
+        return;
+    }
+    if (v->shape->kind == TK_SHAPE_MAP) {
+        tk_rt_free_map(value);
         return;
     }
     if (v->shape->kind == TK_SHAPE_HANDLE) {

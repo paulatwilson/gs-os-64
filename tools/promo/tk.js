@@ -24,8 +24,12 @@ const tk = (() => {
         if (name in made) return made[name];
         if (name in libraries) return libraries[name];
         if (!(name in modules)) throw new Error(`no module ${name}`);
-        made[name] = modules[name](tk);
-        return made[name];
+        // Kept before it's made: a file it imports may import it back, and
+        // finds its functions, which each file hands out first.
+        const out = {};
+        made[name] = out;
+        Object.assign(out, modules[name](tk, out));
+        return out;
     };
     tk.reset = () => { for (const k of Object.keys(made)) delete made[k]; };
 
@@ -351,6 +355,10 @@ const tk = (() => {
         round: (x) => (x < 0 ? -Math.round(-x) : Math.round(x)),
         pow: Math.pow, sin: Math.sin, cos: Math.cos, tan: Math.tan, atan2: Math.atan2,
         log: Math.log, exp: Math.exp,
+        // A JavaScript number keeps an int past 2^53 only roughly, as the
+        // tests that use tk.js say.
+        floatBits(x) { const v = new DataView(new ArrayBuffer(8)); v.setFloat64(0, x); return Number(v.getBigInt64(0)); },
+        bitsFloat(n) { const v = new DataView(new ArrayBuffer(8)); v.setBigInt64(0, BigInt(n)); return v.getFloat64(0); },
         random() {
             seed = (seed + 0x6D2B79F5) | 0;
             let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);

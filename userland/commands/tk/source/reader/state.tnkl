@@ -1,0 +1,342 @@
+// The reader's state as it goes down a file, and what every part of the
+// reader uses: looking at tokens and moving on, making nodes, saying what's
+// wrong, and finding its feet again after a mistake (tinker/parse.c's
+// first half, written again in Tinker).
+//
+// The state is one record, handed to each function and handed back
+// (p = advance(p)), so it changes in place: nothing is copied.
+//
+// After a mistake the reader goes quiet (no more messages), and the
+// statement it was reading gives up. The list it was in then skips to
+// just after the next ;, or past a whole { }, or up to the } that ends
+// the list, and speaks again. Every loop stops when the reader is quiet,
+// so it always moves on.
+
+import { Tok, Token, Lexer, newLexer, lexNext, tokName, isWord, hexValue } from "reader/tokens";
+import { Kind, Node, Problem, blankNode } from "reader/nodes";
+
+// How deeply things may sit inside each other: brackets, { }, calls and
+// operators like ! and -, as in the C reader (TK_MAX_DEPTH).
+export const mostDepth = 64;
+
+// How much of a name or number a message shows, in bytes.
+const showMost = 24;
+
+export type Parser = {
+    lx: Lexer;
+    t: Token;                   // the token being looked at
+    prev: Tok;                  // the token before it
+    prevLine: int;              // just after the token before it
+    prevCol: int;
+    open: int;                  // how many { have been read and not yet closed
+    read: int;                  // how many tokens have been read
+    nodes: Node[];              // the tree's nodes; 0 is no node
+    problems: Problem[];
+    depth: int;
+    quiet: bool;
+    library: bool;
+    colonEnds: bool;            // reading a case's values or a ? :'s first choice, where : ends them
+};
+
+// A reader at the start of `text`, a program or a library (Tinkle file),
+// adding its nodes to `nodes` (the checker reads every file into one list).
+export function newParser(text: bytes, library: bool, nodes: Node[]): Parser {
+    let lx = newLexer(text);
+    let t: Token = { kind: "end", at: 0, len: 0, line: 1, col: 1, bad: "" };
+    lx, t = lexNext(lx);
+    return {
+        lx, t, prev: "end", prevLine: 1, prevCol: 1, open: 0, read: 0,
+        nodes, problems: [], depth: 0,
+        quiet: false, library, colonEnds: false,
+    };
+}
+
+// ---- Tokens ----
+
+export function at(p: Parser, kind: Tok): bool {
+    return p.t.kind == kind;
+}
+
+// Is the token a name, written as `word`?
+export function atWord(p: Parser, word: string): bool {
+    return p.t.kind == "name" && tokenText(p) == word;
+}
+
+// The token being looked at, as written.
+export function tokenText(p: Parser): string {
+    return string(p.lx.text.slice(p.t.at, p.t.at + p.t.len));
+}
+
+export function advance(p: Parser): Parser {
+    let line = p.t.line;
+    let col = p.t.col;
+    let end = p.t.at + p.t.len;
+    for (let i = p.t.at; i < end; i++) {
+        let c = p.lx.text[i];
+        if (c == 10) {
+            line += 1;
+            col = 1;
+        } else if ((c & 0xC0) != 0x80) {
+            col += 1;
+        }
+    }
+    p.prevLine = line;
+    p.prevCol = col;
+    p.prev = p.t.kind;
+    p.read += 1;
+    if (p.t.kind == "{") {
+        p.open += 1;
+    } else if (p.t.kind == "}" && p.open > 0) {
+        p.open -= 1;
+    }
+    let lx, t = lexNext(p.lx);
+    p.lx = lx;
+    p.t = t;
+    return p;
+}
+
+export function accept(p: Parser, kind: Tok): Parser, bool {
+    if (p.t.kind != kind) {
+        return p, false;
+    }
+    p = advance(p);
+    return p, true;
+}
+
+// ---- Nodes ----
+
+// A new node of this kind, at the token being looked at.
+export function node(p: Parser, kind: Kind): Parser, int {
+    let n = blankNode(kind, p.t.line, p.t.col);
+    p.nodes = [...p.nodes, n];
+    return p, p.nodes.length - 1;
+}
+
+// ---- Messages ----
+
+// A mistake the reader can carry on past: it doesn't go quiet.
+export function report(p: Parser, line: int, col: int, text: string): Parser {
+    let e: Problem = { line, col, text };
+    p.problems = [...p.problems, e];
+    return p;
+}
+
+// A mistake in what's being read: said once, then quiet until the reader
+// is back on track.
+export function failAt(p: Parser, line: int, col: int, text: string): Parser {
+    if (p.quiet) {
+        return p;
+    }
+    p.quiet = true;
+    p = report(p, line, col, text);
+    return p;
+}
+
+// How the token being looked at is written in a message: 'score',
+// 'while', a string.
+function shown(p: Parser): string {
+    let k = p.t.kind;
+    if (k != "name" && k != "int" && k != "float") {
+        return tokName(k);
+    }
+    if (p.t.len > showMost) {
+        return `'${string(p.lx.text.slice(p.t.at, p.t.at + showMost))}...'`;
+    }
+    return `'${tokenText(p)}'`;
+}
+
+// A mistake at the token being looked at. If the token itself couldn't be
+// read, that's the real problem, so the lexer's reason is given instead.
+export function failToken(p: Parser, message: string): Parser {
+    if (p.t.kind == "bad") {
+        p = failAt(p, p.t.line, p.t.col, p.t.bad);
+    } else {
+        p = failAt(p, p.t.line, p.t.col, message);
+    }
+    return p;
+}
+
+// "expected a value but found ')'", and a hint after it. A ++ or --
+// found anywhere but after a name on its own line says why.
+export function failExpected(p: Parser, what: string, hint: string): Parser {
+    let why = hint;
+    if (p.t.kind == "++" || p.t.kind == "--") {
+        why = " (++ and -- go after a name, on a line of their own, as in count++;)";
+    }
+    if (p.t.kind == "bad") {
+        p = failToken(p, "");
+    } else {
+        p = failAt(p, p.t.line, p.t.col, `expected ${what} but found ${shown(p)}${why}`);
+    }
+    return p;
+}
+
+// Expect a token. If it's missing and the next thing is on a later line,
+// the message points at the end of the line it should end.
+export function expect(p: Parser, kind: Tok, hint: string): Parser, bool {
+    let found = false;
+    p, found = accept(p, kind);
+    if (found) {
+        return p, true;
+    }
+    if (p.t.kind != "bad" && p.t.line > p.prevLine) {
+        p = failAt(p, p.prevLine, p.prevCol, `expected ${tokName(kind)} at the end of this line${hint}`);
+    } else {
+        p = failExpected(p, tokName(kind), hint);
+    }
+    return p, false;
+}
+
+// Inner parts may only go so deep (mostDepth).
+export function enter(p: Parser): Parser, bool {
+    if (p.depth == mostDepth) {
+        p = failAt(p, p.t.line, p.t.col, `this is nested too deeply: Tinker allows ${mostDepth} levels`);
+        return p, false;
+    }
+    p.depth += 1;
+    return p, true;
+}
+
+export function leave(p: Parser): Parser {
+    p.depth -= 1;
+    return p;
+}
+
+// Skip to where reading can start again, in a list of statements whose
+// { } is `level` deep: just after a ;, or after a whole { } (and a ; after
+// it, as in let p = { ... };), or up to the } that ends the list. The
+// statement that failed, which began after `start` tokens, may already
+// have read its ; quietly, so that counts too.
+export function recover(p: Parser, level: int, start: int): Parser {
+    let done = p.read > start && p.open == level && (p.prev == ";" || p.prev == "}");
+    while (!done && p.t.kind != "end" && !(p.t.kind == "}" && p.open == level)) {
+        p = advance(p);
+        done = p.open == level && (p.prev == ";" || p.prev == "}");
+    }
+    if (p.prev == "}" && p.open == level) {
+        let semi = false;
+        p, semi = accept(p, ";");
+    }
+    p.quiet = false;
+    return p;
+}
+
+// ---- Names and text ----
+
+// A name, into node n's text. Field names may also be words Tinker keeps
+// for itself, as in p.type or { default: 1 }, since they can't be
+// mistaken there.
+export function takeName(p: Parser, n: int, anyWord: bool): Parser, bool {
+    if (!(p.t.kind == "name" || (anyWord && isWord(p.t.kind)))) {
+        p = failExpected(p, "a name", "");
+        return p, false;
+    }
+    p.nodes[n].text = tokenText(p);
+    p = advance(p);
+    return p, true;
+}
+
+// UTF-8 for one character, onto `out`.
+function addCharacter(out: bytes, v: int): bytes {
+    if (v < 0x80) {
+        out = [...out, v];
+    } else if (v < 0x800) {
+        out = [...out, 0xC0 | (v >> 6), 0x80 | (v & 0x3F)];
+    } else if (v < 0x10000) {
+        out = [...out, 0xE0 | (v >> 12), 0x80 | ((v >> 6) & 0x3F), 0x80 | (v & 0x3F)];
+    } else {
+        out = [...out, 0xF0 | (v >> 18), 0x80 | ((v >> 12) & 0x3F), 0x80 | ((v >> 6) & 0x3F), 0x80 | (v & 0x3F)];
+    }
+    return out;
+}
+
+// A string's text, with its escapes read, from the token being looked at
+// less `front` and `back` bytes of quotes or ${ }, as a "string" node.
+export function textPiece(p: Parser, front: int, back: int): Parser, int {
+    let n = 0;
+    p, n = node(p, "string");
+    let s = p.t.at + front;
+    let end = p.t.at + p.t.len - back;
+    let out: bytes = [];
+    while (s < end) {
+        let c = p.lx.text[s];
+        s += 1;
+        if (c == 92) {                                  // a backslash
+            c = p.lx.text[s];
+            s += 1;
+            if (c == 117) {                             // \u{hex}, checked by the lexer
+                let v = 0;
+                s += 1;
+                while (p.lx.text[s] != 125) {           // up to its }
+                    v = v * 16 + hexValue(p.lx.text[s]);
+                    s += 1;
+                }
+                s += 1;
+                out = addCharacter(out, v);
+                continue;
+            }
+            if (c == 110) {                             // \n
+                c = 10;
+            } else if (c == 116) {                      // \t
+                c = 9;
+            } else if (c == 114) {                      // \r
+                c = 13;
+            } else if (c == 48) {                       // \0
+                c = 0;
+            }
+        }
+        out = [...out, c];
+    }
+    p.nodes[n].text = string(out);
+    p = advance(p);
+    return p, n;
+}
+
+// The biggest number that can be written, 2^63, as its digits: one
+// written with more digits, or the same number and bigger ones, is too
+// big. (Digits of the same length compare as their numbers do.)
+const mostDecimal = "9223372036854775808";
+const mostHex = "8000000000000000";
+
+// 2^63 doesn't fit an int, so it's kept as the smallest int, whose bits
+// are the same.
+const smallest = -9223372036854775807 - 1;
+
+// A whole number, decimal or 0x hex, up to 2^63, so -9223372036854775808
+// can be written.
+export function parseInt(p: Parser): Parser, int {
+    let n = 0;
+    p, n = node(p, "int");
+    let s = p.t.at;
+    let end = p.t.at + p.t.len;
+    let base = 10;
+    let most = mostDecimal;
+    if (p.t.len > 2 && (p.lx.text[s + 1] | 0x20) == 120) {      // 0x
+        base = 16;
+        most = mostHex;
+        s += 2;
+    }
+    let digits = "";            // the digits so far, less any 0s in front
+    let value = 0;
+    for (; s < end; s++) {
+        let d = hexValue(p.lx.text[s]);
+        let next = digits;
+        if (digits != "" || d != 0) {
+            next = digits + string(p.lx.text.slice(s, s + 1)).toLowerCase();
+        }
+        if (next.length > most.length || (next.length == most.length && next > most)) {
+            p.nodes[n].value = value;               // as far as it got, as the C reader keeps it
+            p = failToken(p, "this number is too big for an int (the most is 9223372036854775807)");
+            return p, n;
+        }
+        digits = next;
+        if (digits == most) {
+            value = smallest;
+        } else {
+            value = value * base + d;
+        }
+    }
+    p.nodes[n].value = value;
+    p = advance(p);
+    return p, n;
+}

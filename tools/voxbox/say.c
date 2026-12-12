@@ -1,6 +1,7 @@
 /* say: VoxBox on this computer, into a WAV file, to hear it before it's
  * in GS/OS. Phonemes, or words (with voxtext.h).
  *
+ *   (no stderr: GS/OS's own headers come first, as in tools/promo/song.c)
  *   cc -O2 -iquote userland/include -iquote common/include -include stdio.h -include stdlib.h \
  *      -include string.h -include math.h tools/voxbox/say.c -lm -o build/say
  *   build/say out.wav VOICE ROBOT "HH AX L OW1"         (phonemes)
@@ -13,7 +14,7 @@
 
 int main(int argc, char **argv)
 {
-    if (argc < 5) { fprintf(stderr, "say out.wav voice robot phonemes | -w words\n"); return 2; }
+    if (argc < 5) { printf("say out.wav voice robot phonemes | -w words\n"); return 2; }
     static struct vox_line line;
     struct vox_voice v = { (float)strtod(argv[2], NULL), (float)strtod(argv[3], NULL), getenv("VOX_SPEED") ? (float)strtod(getenv("VOX_SPEED"), NULL) : 1, 0, getenv("VOX_LIVELY") ? (float)strtod(getenv("VOX_LIVELY"), NULL) : 1 };
     const char *text = argv[4];
@@ -54,7 +55,7 @@ int main(int argc, char **argv)
     } else
 #endif
     {
-        if (!vox_read_phonemes(&line, text)) { fprintf(stderr, "bad phonemes\n"); return 1; }
+        if (!vox_read_phonemes(&line, text)) { printf("bad phonemes\n"); return 1; }
         vox_plan(&line, &v);
     }
     static struct vox_say s;
@@ -70,7 +71,7 @@ int main(int argc, char **argv)
         total += 480;
     float peak = 1e-6f;
     for (int i = 0; i < total; i++) if (fabsf(buf[i]) > peak) peak = fabsf(buf[i]);
-    fprintf(stderr, "%.2f s, peak %.2f\n", total / 48000.0, peak);
+    printf("%.2f s, peak %.2f\n", total / 48000.0, peak);
     FILE *o = fopen(argv[1], "wb");
     u32 bytes = (u32)total * 2, x;
     fwrite("RIFF", 1, 4, o); x = 36 + bytes; fwrite(&x, 4, 1, o); fwrite("WAVEfmt ", 1, 8, o);

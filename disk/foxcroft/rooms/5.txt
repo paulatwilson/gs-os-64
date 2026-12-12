@@ -10,11 +10,12 @@ block = 236,152 264,152 264,160 236,160
 block = 178,168 198,168 198,174 178,174
 exit = -10 130 18 62 4 368 -1
 exit = 50 108 66 14 3 300 178
-exit = toll 376 130 14 62 6 0 0
-# fronts (written by tools/foxcroft/rooms.py)
-front = room5-briars 276 54 108 138 192
-front = room5-parted 276 54 108 138 192
-front = room5-beech 168 -5 40 180 172
+# room 99: past the last room, so the demo ends
+exit = toll 376 130 14 62 99 0 0
+# pieces (written by tools/foxcroft/install.py)
+front = room5-briars 276 50 108 142 192
+front = room5-parted 276 50 108 142 192
+front = room5-beech 164 -6 48 184 172
 look = The edge of the beechwood. The trees go up and up, silver-grey, and the leaves come down and down, copper and gold. The path runs east towards the Whispering Downs, and stops dead at a wall of briars, thick as a hedge and twice as thorny. By the path stands an old stone with words cut into it.
 thing = briars,briar,brambles,thorns,hedge,wall,briar-toll | 330 176 | A wall of briars, right across the path. It wasn't here on Sunday. It rustles when you come close, the way a dog's tail moves before it's decided whether to like you.
 thing = blackberries,berries | 330 176 | Blackberries, very late, very black. You know better than to eat a blackberry after Michaelmas.

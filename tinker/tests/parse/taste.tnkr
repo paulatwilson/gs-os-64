@@ -50,6 +50,9 @@ while (count < 10) {
 /* hex, and the biggest negative int */
 let big = -9223372036854775808;
 let mask = 0xFF;
+let bits = ~mask & 1 << 4 | mask >> 2 ^ mask >>> 1 + 1;
+mask |= 0x100;
+mask >>>= 3;
 print(`` + "tab\there \"quoted\"" + `a \${b} \` c`);
 onClick(button, save);
 run();

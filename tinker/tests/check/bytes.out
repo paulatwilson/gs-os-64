@@ -1,0 +1,20 @@
+bytes, line 36, column 18: a byte is 0 to 255, and this is 256
+bytes, line 37, column 18: a byte is 0 to 255, and this is -1
+bytes, line 38, column 21: bytes hold whole numbers, 0 to 255 (int), and this is "two"
+bytes, line 39, column 18: bytes hold whole numbers, 0 to 255 (int), and this is float
+bytes, line 40, column 21: ... in bytes takes bytes, and this is int[]
+bytes, line 41, column 17: w6: expected bytes, not int[]
+bytes, line 42, column 17: w7: expected int[], not bytes
+bytes, line 43, column 8: a byte is 0 to 255, and this is 300
+bytes, line 44, column 8: this: expected int, not "x"
+bytes, line 45, column 9: the result: expected int, not float
+bytes, line 46, column 10: bytes have no function push: add a byte with b = [...b, x]
+bytes, line 47, column 12: '+' works on numbers, not bytes and bytes: to join them, use [...a, ...b]
+bytes, line 48, column 20: a template shows numbers, bools and strings, not bytes: for the text bytes hold, use string(b)
+bytes, line 49, column 18: string(...) can't turn int[] into string
+bytes, line 50, column 17: bytes(...) can't turn int into bytes: bytes(...) gives text's UTF-8; for numbers, write them as a list, as in let b: bytes = [72, 105];
+bytes, line 51, column 21: a byte is 0 to 255, and this is 999
+bytes, line 52, column 13: '<' compares two numbers or two strings, not bytes and bytes
+bytes, line 53, column 1: .length can't be set
+bytes, line 54, column 7: print's input text: expected printable, not bytes
+bytes, line 55, column 13: an index is an int, not "one"

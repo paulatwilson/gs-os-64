@@ -29,3 +29,7 @@ mistakes, line 34, column 10: \u{ } needs hex digits and a closing }, as in \u{F
 mistakes, line 35, column 10: \u{ } takes at most 6 hex digits
 mistakes, line 36, column 10: \u{ } is past Unicode's last character (10FFFF), or one of the halves UTF-16 pairs up (D800 to DFFF)
 mistakes, line 37, column 10: \u{ } is past Unicode's last character (10FFFF), or one of the halves UTF-16 pairs up (D800 to DFFF)
+mistakes, line 38, column 16: == is worked out before &, so a & b == c means a & (b == c): write (a & b) == c
+mistakes, line 39, column 16: < is worked out before |, so a < b | c means (a < b) | c: write a < (b | c)
+mistakes, line 42, column 25: expected '>' but found '=' (a type's inputs go in < >, as in Map<string, int>)
+mistakes, line 43, column 20: expected '>' but found 'int' (a type's inputs go in < >, as in Map<string, int>)

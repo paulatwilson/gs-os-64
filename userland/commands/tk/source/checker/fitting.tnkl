@@ -1,0 +1,360 @@
+// Fitting types (tinker/check.c, written again in Tinker): whether a value
+// of one type fits where another is wanted, what kind of value a type
+// holds, and the small changes a type goes through (none taken off or put
+// on, "text" widened to string, two choices made one).
+
+import {
+    Checker, TKind, deepest, tBad, tNothing, tFloat, tString, tNone, newType, real, kindOf
+} from "checker/types";
+
+// Does a value of type v fit where w is wanted? Named types are compared
+// by what they stand for; a pair already being compared (in `up`, two
+// places a pair) is taken as fitting, so types that hold themselves
+// don't loop. Inside a list or record a value is kept as it is, so an
+// int doesn't fit where a float is kept: int[] isn't a float[].
+export function fitsIn(c: Checker, v: int, w: int, up: int[], inside: bool): bool {
+    for (let i = 0; i + 1 < up.length; i += 2) {
+        if (up[i] == v && up[i + 1] == w) {
+            return true;
+        }
+    }
+    let here = [...up, v, w];
+    if (v == w) {
+        return true;
+    }
+    let rv = real(c, v);
+    let rw = real(c, w);
+    let kv = c.types[rv].kind;
+    let kw = c.types[rw].kind;
+    if (kv == "bad" || kw == "bad") {
+        return true;
+    }
+    if (kv == "union") {
+        for (const item of c.types[rv].items) {
+            if (!fitsIn(c, item, w, here, inside)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (kw == "union") {
+        for (const item of c.types[rw].items) {
+            if (fitsIn(c, v, item, here, inside)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    switch (kw) {
+        case "float": {
+            return kv == "float" || (kv == "int" && !inside);
+        }
+        case "printable": {
+            return kv == "string" || kv == "text" || kv == "int" || kv == "float" || kv == "bool";
+        }
+        case "string": {
+            return kv == "string" || kv == "text";
+        }
+        case "error": {
+            return kv == "error" || kv == "none";
+        }
+        case "text": {
+            return kv == "text" && c.types[rv].text == c.types[rw].text;
+        }
+        case "list": {
+            return kv == "list" && (c.types[rv].of == 0 || fitsIn(c, c.types[rv].of, c.types[rw].of, here, true));
+        }
+        case "map": {
+            let tv = c.types[rv];
+            let tw = c.types[rw];
+            return kv == "map" && fitsIn(c, tv.key, tw.key, here, true) && fitsIn(c, tw.key, tv.key, here, true) &&
+                   fitsIn(c, tv.of, tw.of, here, true);
+        }
+        case "record": {
+            let tv = c.types[rv];
+            let tw = c.types[rw];
+            if (kv != "record" || tv.fields.length != tw.fields.length) {
+                return false;
+            }
+            for (const fw of tw.fields) {
+                let found = false;
+                for (let j = 0; j < tv.fields.length && !found; j++) {
+                    if (tv.fields[j].name == fw.name) {
+                        found = fitsIn(c, tv.fields[j].type, fw.type, here, true);
+                    }
+                }
+                if (!found) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        case "function": {
+            // Kept exactly: called with w's inputs, its outputs read as w's.
+            let tv = c.types[rv];
+            let tw = c.types[rw];
+            if (kv != "function" || tv.fields.length != tw.fields.length || tv.items.length != tw.items.length) {
+                return false;
+            }
+            for (let i = 0; i < tw.fields.length; i++) {
+                if (!fitsIn(c, tw.fields[i].type, tv.fields[i].type, here, true)) {
+                    return false;
+                }
+            }
+            for (let i = 0; i < tw.items.length; i++) {
+                if (!fitsIn(c, tv.items[i], tw.items[i], here, true)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        case "handle": {
+            return rv == rw;
+        }
+        case "results": {
+            let tv = c.types[rv];
+            let tw = c.types[rw];
+            if (kv != "results" || tv.items.length != tw.items.length) {
+                return false;
+            }
+            for (let i = 0; i < tw.items.length; i++) {
+                if (!fitsIn(c, tv.items[i], tw.items[i], here, inside)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+    return kv == kw;
+}
+
+export function fits(c: Checker, v: int, w: int): bool {
+    return fitsIn(c, v, w, [], false);
+}
+
+export function isNumber(c: Checker, t: int): bool {
+    let k = kindOf(c, t);
+    return k == "int" || k == "float" || k == "bad";
+}
+
+export function isKind(c: Checker, t: int, kind: TKind): bool {
+    let k = kindOf(c, t);
+    return k == kind || k == "bad";
+}
+
+// A string, a text, or a choice of texts (strings underneath).
+export function isText(c: Checker, t: int): bool {
+    let r = real(c, t);
+    if (c.types[r].kind == "union") {
+        for (const item of c.types[r].items) {
+            if (kindOf(c, item) != "text") {
+                return false;
+            }
+        }
+        return c.types[r].items.length > 0;
+    }
+    return isKind(c, t, "string") || c.types[r].kind == "text";
+}
+
+export function hasNone(c: Checker, t: int): bool {
+    let r = real(c, t);
+    let k = c.types[r].kind;
+    if (k == "none" || k == "error") {
+        return true;
+    }
+    if (k == "union") {
+        for (const item of c.types[r].items) {
+            if (hasNone(c, item)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// The choices of a union, its own unions opened out, without none.
+function gather(c: Checker, t: int, items: int[], depth: int): int[] {
+    let r = real(c, t);
+    if (c.types[r].kind == "union" && depth < deepest) {
+        for (const item of c.types[r].items) {
+            items = gather(c, item, items, depth + 1);
+        }
+        return items;
+    }
+    if (c.types[r].kind == "none") {
+        return items;
+    }
+    items = [...items, t];
+    return items;
+}
+
+export function withoutNone(c: Checker, t: int): Checker, int {
+    if (kindOf(c, t) != "union") {
+        return c, t;
+    }
+    let items = gather(c, t, [], 0);
+    if (items.length == 1) {
+        return c, items[0];
+    }
+    let u = 0;
+    c, u = newType(c, "union");
+    c.types[u].items = items;
+    return c, u;
+}
+
+// The type a let takes from its value: an exact string becomes string,
+// all the way down, so let mode = "text"; can be changed later.
+export function widen(c: Checker, t: int, depth: int): Checker, int {
+    if (depth > deepest || t == 0) {
+        return c, t;
+    }
+    let kind = c.types[t].kind;
+    if (kind == "text") {
+        return c, tString;
+    }
+    if (kind == "list" && c.types[t].of != 0) {
+        let of = 0;
+        c, of = widen(c, c.types[t].of, depth + 1);
+        if (of == c.types[t].of) {
+            return c, t;
+        }
+        let l = 0;
+        c, l = newType(c, "list");
+        c.types[l].of = of;
+        return c, l;
+    }
+    if (kind == "record") {
+        let fields = c.types[t].fields;
+        for (let i = 0; i < fields.length; i++) {
+            let ft = 0;
+            c, ft = widen(c, fields[i].type, depth + 1);
+            fields[i].type = ft;
+        }
+        let r = 0;
+        c, r = newType(c, "record");
+        c.types[r].fields = fields;
+        return c, r;
+    }
+    return c, t;
+}
+
+// t, or none: Player | none.
+export function withNone(c: Checker, t: int): Checker, int {
+    if (hasNone(c, t) || kindOf(c, t) == "bad") {
+        return c, t;
+    }
+    let u = 0;
+    c, u = newType(c, "union");
+    c.types[u].items = [t, tNone];
+    return c, u;
+}
+
+// The one type two choices can both be (a ? b : c, a ?? b): the wider of
+// them, a decimal for an int and a float, or either with none. 0 if
+// there's none.
+export function either(c: Checker, a: int, b: int): Checker, int {
+    if (kindOf(c, a) == "bad") {
+        return c, b;
+    }
+    if (kindOf(c, b) == "bad") {
+        return c, a;
+    }
+    let w = 0;
+    if (kindOf(c, a) == "none") {
+        c, w = widen(c, b, 0);
+        c, w = withNone(c, w);
+        return c, w;
+    }
+    if (kindOf(c, b) == "none") {
+        c, w = widen(c, a, 0);
+        c, w = withNone(c, w);
+        return c, w;
+    }
+    if (fits(c, b, a)) {
+        return c, a;
+    }
+    if (fits(c, a, b)) {
+        return c, b;
+    }
+    let wa = 0;
+    let wb = 0;
+    c, wa = widen(c, a, 0);
+    c, wb = widen(c, b, 0);
+    if (fits(c, wb, wa)) {
+        return c, wa;
+    }
+    if (fits(c, wa, wb)) {
+        return c, wb;
+    }
+    if (isNumber(c, a) && isNumber(c, b)) {
+        return c, tFloat;
+    }
+    return c, 0;
+}
+
+// Can a let leave out its starting value? Only if the type has an empty
+// one: 0, 0.0, false, "", [], none, or a record of those.
+export function hasEmpty(c: Checker, t: int, depth: int): bool {
+    let r = real(c, t);
+    switch (c.types[r].kind) {
+        case "int", "float", "bool", "string", "list", "error", "none", "bad", "bytes", "map": {
+            return true;
+        }
+        case "union": {
+            return hasNone(c, r);
+        }
+        case "record": {
+            if (depth > deepest) {
+                return false;
+            }
+            for (const f of c.types[r].fields) {
+                if (!hasEmpty(c, f.type, depth + 1)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+// Can it hold a function, inside a list, map, record or union?
+export function holdsFunction(c: Checker, t: int, depth: int): bool {
+    let r = real(c, t);
+    let ty = c.types[r];
+    if (depth > deepest || ty.kind == "function") {
+        return ty.kind == "function";
+    }
+    if (ty.kind == "list" || ty.kind == "map") {
+        return ty.of != 0 && holdsFunction(c, ty.of, depth + 1);
+    }
+    if (ty.kind == "record") {
+        for (const f of ty.fields) {
+            if (holdsFunction(c, f.type, depth + 1)) {
+                return true;
+            }
+        }
+    }
+    if (ty.kind == "union") {
+        for (const item of ty.items) {
+            if (holdsFunction(c, item, depth + 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// What a call gives back: nothing, one thing, or several.
+export function results(c: Checker, outputs: int[]): Checker, int {
+    if (outputs.length == 0) {
+        return c, tNothing;
+    }
+    if (outputs.length == 1) {
+        return c, outputs[0];
+    }
+    let t = 0;
+    c, t = newType(c, "results");
+    c.types[t].items = outputs;
+    return c, t;
+}

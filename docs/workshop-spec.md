@@ -62,6 +62,8 @@ A project is a folder holding one program (TNKR) and any number of Tinkle files 
 - **Stop points** work in Tinkle files as in the program.
 - **The Controls palette** can't drop a control into a Tinkle file: the code view says so and offers the program.
 - A Tinkle file shared by several projects is opened where it is, not copied.
+- **The Workshop's own source comes with GS/OS** (Paul's choice, 12 Dec 2026), in `/Common/Tinker/Workshop`, for everyone to read, copy and play with. Everyone can read it; every file is locked, so nobody writes over it, admins included. A copy isn't locked, so it can be changed and built. The Makefile's disk step puts it there from `userland/apps/workshop`.
+- **The Mac's Tinker projects go on at every start** (12 Dec 2026): `make run` runs `tools/sync-projects.sh`, which copies each project in `tinker/games/` to `Users/paul/Documents/Tinker/Projects/NAME` (only what changed on the Mac). project.info keeps the version GS/OS has; a file changed in GS/OS is kept and named, never written over.
 
 ### The project folder (Paul's choices, 11 Dec 2026; not built yet)
 

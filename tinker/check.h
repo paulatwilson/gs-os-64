@@ -37,6 +37,8 @@ enum tk_type_kind {
     T_HANDLE,       /* a type made in C (type Window; in a Tinkle file): text its
                      * name. Underneath, a pointer C made, never looked inside;
                      * each declaration is its own type, fitting only itself */
+    T_BYTES,        /* raw bytes, a list of 0 to 255 kept one byte each (runtime.h) */
+    T_MAP,          /* Map<K, V>: key the keys' type (string or int), of the values' */
     T_BOXED,        /* never made by the checker: how the code maker keeps a value
                      * that may be none and is otherwise an int, float or bool
                      * (int | none), in a counted box, so none can be 0 */
@@ -53,6 +55,7 @@ struct tk_type {
     const char *text;           /* T_TEXT: the string; T_NAMED, T_HANDLE: the type's name */
     usize len;
     struct tk_type *of;
+    struct tk_type *key;        /* T_MAP: the keys' type */
     struct tk_type **items;
     usize count;
     struct tk_field *fields;

@@ -1,0 +1,228 @@
+// Checking s.NAME(...), list.NAME(...), b.NAME(...) and m.NAME(...)
+// (tinker/check.c, written again in Tinker), from tinker/methods.h's table.
+
+import {
+    Checker, Field, tBad, tInt, tBool, tString, fail, nameOf, newType, real, kindOf, typeWords
+} from "checker/types";
+import { fits, isKind, isText, withNone } from "checker/fitting";
+import { single, expect, value } from "checker/values";
+import { functionInput, itemFields, testWords, listWalk, listReduce } from "checker/calls";
+import { byteSize } from "checker/operators";
+
+// ---- Methods: s.NAME(...), list.NAME(...), b.NAME(...), m.NAME(...) ----
+
+export type On = "string" | "list" | "bytes" | "map";
+
+// tinker/methods.h's table, the letters as it says: inputs s string,
+// i int, T an item, k a key, F a test of an item, C a comparison; output
+// b bool, i int, s string, L the same type, N an item or none, S strings,
+// K keys, V values.
+export type Method = {
+    on: On;
+    name: string;
+    inputs: string;
+    required: int;
+    output: string;
+    stringsOnly: bool;
+};
+
+const methods: Method[] = [
+    { on: "string", name: "includes", inputs: "s", required: 1, output: "b", stringsOnly: false },
+    { on: "string", name: "startsWith", inputs: "s", required: 1, output: "b", stringsOnly: false },
+    { on: "string", name: "endsWith", inputs: "s", required: 1, output: "b", stringsOnly: false },
+    { on: "string", name: "indexOf", inputs: "s", required: 1, output: "i", stringsOnly: false },
+    { on: "string", name: "slice", inputs: "ii", required: 1, output: "s", stringsOnly: false },
+    { on: "string", name: "trim", inputs: "", required: 0, output: "s", stringsOnly: false },
+    { on: "string", name: "trimStart", inputs: "", required: 0, output: "s", stringsOnly: false },
+    { on: "string", name: "trimEnd", inputs: "", required: 0, output: "s", stringsOnly: false },
+    { on: "string", name: "toUpperCase", inputs: "", required: 0, output: "s", stringsOnly: false },
+    { on: "string", name: "toLowerCase", inputs: "", required: 0, output: "s", stringsOnly: false },
+    { on: "string", name: "split", inputs: "s", required: 1, output: "S", stringsOnly: false },
+    { on: "string", name: "replaceAll", inputs: "ss", required: 2, output: "s", stringsOnly: false },
+    { on: "string", name: "repeat", inputs: "i", required: 1, output: "s", stringsOnly: false },
+    { on: "string", name: "padStart", inputs: "is", required: 1, output: "s", stringsOnly: false },
+    { on: "string", name: "padEnd", inputs: "is", required: 1, output: "s", stringsOnly: false },
+    { on: "list", name: "includes", inputs: "T", required: 1, output: "b", stringsOnly: false },
+    { on: "list", name: "indexOf", inputs: "T", required: 1, output: "i", stringsOnly: false },
+    { on: "list", name: "join", inputs: "s", required: 1, output: "s", stringsOnly: true },
+    { on: "list", name: "slice", inputs: "ii", required: 1, output: "L", stringsOnly: false },
+    { on: "list", name: "find", inputs: "F", required: 1, output: "N", stringsOnly: false },
+    { on: "list", name: "findIndex", inputs: "F", required: 1, output: "i", stringsOnly: false },
+    { on: "list", name: "some", inputs: "F", required: 1, output: "b", stringsOnly: false },
+    { on: "list", name: "every", inputs: "F", required: 1, output: "b", stringsOnly: false },
+    { on: "list", name: "toReversed", inputs: "", required: 0, output: "L", stringsOnly: false },
+    { on: "list", name: "toSorted", inputs: "C", required: 1, output: "L", stringsOnly: false },
+    { on: "bytes", name: "includes", inputs: "i", required: 1, output: "b", stringsOnly: false },
+    { on: "bytes", name: "indexOf", inputs: "i", required: 1, output: "i", stringsOnly: false },
+    { on: "bytes", name: "slice", inputs: "ii", required: 1, output: "L", stringsOnly: false },
+    { on: "bytes", name: "with", inputs: "ii", required: 2, output: "L", stringsOnly: false },
+    { on: "map", name: "has", inputs: "k", required: 1, output: "b", stringsOnly: false },
+    { on: "map", name: "keys", inputs: "", required: 0, output: "K", stringsOnly: false },
+    { on: "map", name: "values", inputs: "", required: 0, output: "V", stringsOnly: false },
+    { on: "map", name: "without", inputs: "k", required: 1, output: "L", stringsOnly: false },
+];
+
+// No such function: say so, and how to do it instead, for the ones
+// people reach for from other languages.
+function noMethod(c: Checker, f: int, on: On): Checker {
+    let name = c.nodes[f].text;
+    let hint = "";
+    if (on == "list" && name == "push") {
+        hint = ": add an item with list = [...list, x]";
+    } else if (on == "bytes" && name == "push") {
+        hint = ": add a byte with b = [...b, x]";
+    } else if (on == "map" && name == "set") {
+        hint = ": set a value with m[k] = v";
+    } else if (on == "map" && name == "get") {
+        hint = ": read a value with m[k], which is none if k isn't there";
+    } else if (on == "map" && name == "delete") {
+        hint = ": take a key out with m = m.without(k)";
+    }
+    let what = "a string has";
+    if (on == "list") {
+        what = "a list has";
+    } else if (on == "bytes") {
+        what = "bytes have";
+    } else if (on == "map") {
+        what = "a map has";
+    }
+    c = fail(c, f, `${what} no function ${nameOf(c, f)}${hint}`);
+    return c;
+}
+
+export function methodCall(c: Checker, n: int, recv: int, on: On): Checker, int {
+    let f = c.nodes[n].a;
+    let items = c.nodes[n].items;
+    let r = c.types[real(c, recv)];
+    let of = tBad;
+    if (on == "bytes") {
+        of = tInt;
+    } else if ((on == "list" || on == "map") && r.of != 0) {
+        of = r.of;
+    }
+    let key = tBad;
+    if (on == "map" && r.key != 0) {
+        key = r.key;
+    }
+    let found = -1;
+    for (let i = 0; i < methods.length && found < 0; i++) {
+        if (methods[i].on == on && methods[i].name == c.nodes[f].text) {
+            found = i;
+        }
+    }
+    if (found < 0) {
+        c = noMethod(c, f, on);
+        for (const item of items) {
+            let skip = 0;
+            c, skip = value(c, item, 0);
+        }
+        return c, tBad;
+    }
+    let m = methods[found];
+    let most = m.inputs.length;
+    if (m.stringsOnly && kindOf(c, of) != "bad" && !isText(c, of)) {
+        c = fail(c, f, `${m.name} joins a list of strings: turn each into text first, as in ` +
+                       "list.map((n) => { return `${n}`; })." + `${m.name}(", ")`);
+    }
+    if (items.length < m.required || items.length > most) {
+        if (m.required == most) {
+            c = fail(c, n, `${m.name} takes ${most} value${most == 1 ? "" : "s"}, not ${items.length}`);
+        } else {
+            c = fail(c, n, `${m.name} takes ${m.required} to ${most} values, not ${items.length}`);
+        }
+    }
+    let where = `${m.name}'s input`;
+    for (let i = 0; i < items.length; i++) {
+        let arg = items[i];
+        let code = i < most ? m.inputs[i] : "";
+        let want = 0;
+        if (code == "s") {
+            want = tString;
+        } else if (code == "i") {
+            want = tInt;
+        } else if (code == "T") {
+            want = of;
+        } else if (code == "k") {
+            want = key;
+        }
+        let skip = 0;
+        if (code == "F") {
+            let words = testWords(c, recv, "", "a bool");
+            c, skip = functionInput(c, arg, itemFields(c, recv), tBool, m.name, words);
+        } else if (code == "C") {
+            let fields: Field[] = [{ name: "a", type: of }, { name: "b", type: of }];
+            c, skip = functionInput(c, arg, fields, tInt, m.name,
+                                    "a function comparing two items, (a, b) => int, below 0 when a goes first");
+        } else {
+            let v = 0;
+            c, v = single(c, arg, want);
+            if (want != 0) {
+                c = expect(c, arg, v, want, where);
+            }
+            if (on == "bytes" && m.name == "with" && i == 1) {
+                c = byteSize(c, arg);
+            }
+        }
+    }
+    let t = 0;
+    switch (m.output) {
+        case "b": { return c, tBool; }
+        case "i": { return c, tInt; }
+        case "s": { return c, tString; }
+        case "L": { return c, recv; }
+        case "N": { return withNone(c, of); }
+        case "S", "K", "V": {
+            c, t = newType(c, "list");
+            let item = of;
+            if (m.output == "S") {
+                item = tString;
+            } else if (m.output == "K") {
+                item = key;
+            }
+            c.types[t].of = item;
+            return c, t;
+        }
+    }
+    return c, tBad;
+}
+
+// list.with(i, item) and list.toSpliced(start, skip, items...): each
+// gives a new list, as JavaScript's do; the list itself is unchanged.
+export function listCall(c: Checker, n: int, l: int): Checker, int {
+    let f = c.nodes[n].a;
+    let name = c.nodes[f].text;
+    let of = c.types[real(c, l)].of;
+    if (of == 0) {
+        of = tBad;
+    }
+    let isWith = name == "with";
+    let spliced = name == "toSpliced";
+    if (name == "map" || name == "filter") {
+        return listWalk(c, n, l, name == "map");
+    }
+    if (name == "reduce") {
+        return listReduce(c, n, l);
+    }
+    if (!isWith && !spliced) {
+        return methodCall(c, n, l, "list");
+    }
+    let items = c.nodes[n].items;
+    if ((isWith && items.length != 2) || (spliced && items.length < 2)) {
+        if (isWith) {
+            c = fail(c, n, "with takes 2 values: a place and an item, as in names.with(0, \"Sam\")");
+        } else {
+            c = fail(c, n, "toSpliced takes a start, how many to take out, then any items to put in");
+        }
+    }
+    for (let i = 0; i < items.length; i++) {
+        let place = i < 2 && !(isWith && i == 1);
+        let v = 0;
+        c, v = single(c, items[i], place ? tInt : of);
+        if (place && !isKind(c, v, "int")) {
+            c = fail(c, items[i], `this is a place in the list, an int, not ${typeWords(c, v)}`);
+        } else if (!place && !fits(c, v, of)) {
+            c = fail(c, items[i], `this list holds ${typeWords(c, of)}, and this is ${typeWords(c, v)}`);
+        }
+    }
+    return c, l;
+}

@@ -7,10 +7,14 @@ start = 104 156
 walk = 6,123 200,123 200,135 6,135
 walk = 142,133 162,133 162,143 142,143
 walk = 0,141 384,137 384,192 0,192
+# through the door, once it's open: into the cottage (room 6)
+walk = door 64,118 80,118 80,124 64,124
 block = 89,121 103,121 103,127 89,127
 exit = 376 120 14 72 2 12 -1
-# fronts (written by tools/foxcroft/rooms.py)
-front = room1-fence 0 126 204 16 138
+exit = door 62 116 20 5 6 59 128
+# pieces (written by tools/foxcroft/install.py)
+front = room1-fence 0 124 206 20 138
+door = room1-door 55 76 34 49
 look = Bramble Cottage: your cottage, thatched, rose-smothered and only slightly crooked. A flagstone path runs down to where your garden gate ought to be. Across the lane, the gate itself is leaning against the cobbler's door, looking pleased with itself.
 thing = cottage,house,home,thatch,roof,wall,walls | 90 100 | Your cottage. The thatch is older than the parish council and better organised. The walls are honey-coloured stone, warm from the afternoon.
 thing = door,front door,knocker | 72 120 | A round-topped door in bottle green, with a brass knocker shaped like a hare. You painted it yourself. The hare's expression is your fault.
@@ -29,7 +33,6 @@ thing = sky,clouds | 200 130 | A clear October afternoon, going gold at the edge
 say = take gate | You'd need two hands, a wheelbarrow and the gate's consent.
 say = open gate | It isn't attached to anything. Opening it would only encourage it.
 say = close gate | You close it. It's still across the lane. Closed, though.
-say = open door | You'd rather not go in yet. There's a basket of mending in there, and it's been watching you all week.
 say = knock door | You knock on your own door. Nobody answers. This is a relief.
 say = take roses | You pick a rose and immediately feel guilty. You tuck it back in. The bush pretends not to notice.
 say = smell roses | Old rose and something else, faintly: woodsmoke, and a smell like a cellar that's been opened after a long time.

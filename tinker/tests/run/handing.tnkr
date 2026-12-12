@@ -1,0 +1,217 @@
+// Handing state over (docs/tinker-spec.md, "Before Tinker is written in
+// Tinker", piece 5). v = f(v) and return f(v) hand v's value to f rather
+// than sharing it, so f can change it in place; p.items = [...p.items, x]
+// grows the list where it is. Neither may change what the program prints: copies
+// made before stay as they were. The output must be exactly
+// handing.expected.
+
+type Bag = { name: string; items: int[]; };
+
+function show(list: int[]): string {
+    return list.map((n) => { return `${n}`; }).join(", ");
+}
+
+function put(b: Bag, x: int): Bag {
+    b.items = [...b.items, x];
+    return b;
+}
+
+// v = f(v), with a copy made before.
+let bag: Bag = { name: "bag", items: [] };
+function fill(): Bag {
+    let b: Bag = { name: "local", items: [1] };
+    b = put(b, 2);
+    let kept = b;
+    b = put(b, 3);
+    b = put(b, 4);
+    print(`${show(kept.items)} | ${show(b.items)}`);
+    return b;
+}
+bag = fill();
+print(`${bag.name}: ${show(bag.items)}`);
+
+// A global isn't handed over (a function could read it), but still works.
+bag = put(bag, 5);
+print(show(bag.items));
+
+// Two results, and try.
+function putChecked(b: Bag, x: int): Bag, error {
+    if (x < 0) {
+        return b, error(`${x} is below 0`);
+    }
+    b.items = [...b.items, x];
+    return b, none;
+}
+function twoResults(): string {
+    let b: Bag = { name: "two", items: [] };
+    let err: error;
+    b, err = putChecked(b, 7);
+    b, err = putChecked(b, -1);
+    return `${show(b.items)} (${string(err)})`;
+}
+print(twoResults());
+function tries(x: int): string, error {
+    let b: Bag = { name: "tries", items: [9] };
+    b = try putChecked(b, 8);
+    b = try putChecked(b, x);
+    return show(b.items), none;
+}
+let ok, err1 = tries(1);
+print(`${ok} / ${string(err1)}`);
+let bad, err2 = tries(-3);
+print(`"${bad}" / ${string(err2)}`);
+
+// Named twice on the right: not handed over, still right.
+function twice(b: Bag, n: int): Bag {
+    return put(b, n);
+}
+function named(): string {
+    let b: Bag = { name: "twice", items: [1, 2] };
+    b = twice(b, b.items.length);
+    return show(b.items);
+}
+print(named());
+
+// An input handed on, and the caller's own value left as it was.
+function deeper(b: Bag): Bag {
+    b = put(b, 100);
+    b = put(b, 200);
+    return b;
+}
+function caller(): string {
+    let mine: Bag = { name: "mine", items: [1] };
+    let theirs = deeper(mine);
+    return `${show(mine.items)} | ${show(theirs.items)}`;
+}
+print(caller());
+
+// A variable an arrow sees isn't handed over, and the arrow sees the change.
+function seen(): string {
+    let b: Bag = { name: "seen", items: [] };
+    let count = () => { return b.items.length; };
+    b = put(b, 1);
+    b = put(b, 2);
+    return `${count()} ${show(b.items)}`;
+}
+print(seen());
+
+// Strings and lists handed over too.
+function shout(s: string): string {
+    s += "!";
+    return s;
+}
+function more(list: string[], x: string): string[] {
+    list = [...list, x];
+    return list;
+}
+function texts(): string {
+    let s = "hey";
+    let before = s;
+    s = shout(s);
+    s = shout(s);
+    let words: string[] = ["a"];
+    let first = words;
+    words = more(words, "b");
+    words = more(words, s);
+    return `${before} ${s} ${first.join("+")} ${words.join("+")}`;
+}
+print(texts());
+
+// Growing in place inside records and lists, with copies made before.
+type Row = { cells: int[]; };
+type Table = { rows: Row[]; data: bytes; };
+function grow(): string {
+    let t: Table = { rows: [{ cells: [] }, { cells: [1] }], data: [] };
+    let i = 1;
+    t.rows[0].cells = [...t.rows[0].cells, 5];
+    let copy = t;
+    t.rows[i].cells = [...t.rows[i].cells, 6, 7];
+    t.rows[i].cells = [...t.rows[i].cells, t.rows[i].cells.length];
+    let cells = t.rows[0].cells;
+    t.rows[0].cells = [...t.rows[0].cells, ...cells];
+    t.data = [...t.data, 1, 2];
+    t.data = [...t.data, 255];
+    let grid = [[1], [2, 3]];
+    let g2 = grid;
+    grid[1] = [...grid[1], 4];
+    grid[i] = [...grid[i], 5];
+    return `${show(copy.rows[0].cells)} ${show(copy.rows[1].cells)} | ${show(t.rows[0].cells)} | ` +
+           `${show(t.rows[1].cells)} | ${t.data.length} ${t.data[2]} | ${show(g2[1])} | ${show(grid[1])}`;
+}
+print(grow());
+
+// A function reading the place while it grows, through an index changed
+// before: the right list each time.
+function walk(): string {
+    let grid: int[][] = [[], [], []];
+    for (let i = 0; i < 3; i++) {
+        for (let j = 0; j <= i; j++) {
+            grid[i] = [...grid[i], i * 10 + j];
+        }
+    }
+    return grid.map((row) => { return show(row); }).join(" / ");
+}
+print(walk());
+
+// return f(v) hands v over too, as the function ends: a copy kept before
+// stays as it was.
+let saved: Bag = { name: "saved", items: [] };
+function saveThenHand(): Bag {
+    let b: Bag = { name: "hand", items: [7] };
+    saved = b;
+    return put(b, 8);
+}
+let handed = saveThenHand();
+print(`${show(saved.items)} | ${show(handed.items)}`);
+
+// A million items, one at a time, through a function each time: quick
+// only if nothing is copied.
+type Store = { name: string; all: int[]; };
+function add(s: Store, x: int): Store {
+    s.all = [...s.all, x];
+    return s;
+}
+// Through a return as well: half the items go in by way of it.
+function addVia(s: Store, x: int): Store {
+    return add(s, x);
+}
+function million(): string {
+    let s: Store = { name: "store", all: [] };
+    for (let i = 0; i < 1000000; i++) {
+        if (i % 2 == 0) {
+            s = add(s, i);
+        } else {
+            s = addVia(s, i);
+        }
+    }
+    let total = 0;
+    for (const n of s.all) {
+        total += n;
+    }
+    return `${s.all.length} items, adding up to ${total}`;
+}
+print(million());
+
+// Leak loop: 300,000 rounds, each handing a bag of new 1 KB strings
+// through a function ten times, keeping a copy halfway, then dropping it.
+type Words = { all: string[]; };
+function addWord(w: Words, round: int): Words {
+    w.all = [...w.all, `${round}`.padEnd(1000, ".")];
+    return w;
+}
+function rounds(): int {
+    let made = 0;
+    for (let round = 0; round < 300000; round++) {
+        let w: Words = { all: [] };
+        let half: Words = { all: [] };
+        for (let i = 0; i < 10; i++) {
+            w = addWord(w, round);
+            if (i == 5) {
+                half = w;
+            }
+        }
+        made += w.all.length + half.all.length;
+    }
+    return made;
+}
+print(`${rounds()} strings counted, 3000000 made and given up`);

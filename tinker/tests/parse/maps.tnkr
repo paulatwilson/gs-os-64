@@ -1,0 +1,15 @@
+// Map types: Map<K, V>, with a map inside a map, where >> and >>= are
+// read as two closing > (and the = after one), not as a shift.
+let ages: Map<string, int>;
+let deep: Map<string, Map<int, string[]>>;
+let deeper: Map<int, Map<int, Map<int, bool>>> ;
+let packed: Map<string,int>= ages;
+let packed2: Map<string, Map<string,int>>= deep;
+let both: Map<string, int> | none = none;
+let list: Map<string, int>[] = [];
+function count(names: Map<string, int>, key: string): Map<string, int> {
+    names[key] += 1;
+    return names;
+}
+type Table = { names: Map<string, (n: int) => int>; };
+let shifted = 64 >> 2 >>> 1;

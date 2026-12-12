@@ -336,13 +336,18 @@ static struct tk_node *parse_block(struct parser *p, const char *hint);
 static int binary_strength(enum tk_tok k)
 {
     switch (k) {
+    /* JavaScript's order, weakest first */
     case TK_NONE_OR:                                 return 1;
     case TK_OR:                                      return 2;
     case TK_AND:                                     return 3;
-    case TK_EQ: case TK_NE:                          return 4;
-    case TK_LT: case TK_LE: case TK_GT: case TK_GE:  return 5;
-    case TK_PLUS: case TK_MINUS:                     return 6;
-    case TK_STAR: case TK_SLASH: case TK_PERCENT:    return 7;
+    case TK_BAR:                                     return 4;
+    case TK_CARET:                                   return 5;
+    case TK_AMP:                                     return 6;
+    case TK_EQ: case TK_NE:                          return 7;
+    case TK_LT: case TK_LE: case TK_GT: case TK_GE:  return 8;
+    case TK_SHL: case TK_SHR: case TK_USHR:          return 9;
+    case TK_PLUS: case TK_MINUS:                     return 10;
+    case TK_STAR: case TK_SLASH: case TK_PERCENT:    return 11;
     default:                                         return 0;
     }
 }
@@ -352,7 +357,7 @@ static bool starts_value(enum tk_tok k)
     switch (k) {
     case TK_NAME: case TK_INT: case TK_FLOAT: case TK_STRING: case TK_TEMPLATE:
     case TK_TMPL_START: case TK_TRUE: case TK_FALSE: case TK_NONE: case TK_LPAREN:
-    case TK_LBRACKET: case TK_LBRACE: case TK_NOT: case TK_MINUS: case TK_TRY:
+    case TK_LBRACKET: case TK_LBRACE: case TK_NOT: case TK_MINUS: case TK_TILDE: case TK_TRY:
         return true;
     default:
         return false;
@@ -613,14 +618,14 @@ static struct tk_node *parse_postfix(struct parser *p)
     return v;
 }
 
-/* ! - and try in front of a value. Each one, and each ( ) inside, is a
+/* ! - ~ and try in front of a value. Each one, and each ( ) inside, is a
  * level deeper. */
 static struct tk_node *parse_unary(struct parser *p)
 {
     if (!enter(p))
         return NULL;
     struct tk_node *n;
-    if (at(p, TK_NOT) || at(p, TK_MINUS) || at(p, TK_TRY)) {
+    if (at(p, TK_NOT) || at(p, TK_MINUS) || at(p, TK_TILDE) || at(p, TK_TRY)) {
         n = node(p, at(p, TK_TRY) ? N_TRY : N_UNARY);
         n->op = p->t.kind;
         advance(p);
@@ -647,6 +652,45 @@ static void unclear_mix(struct parser *p, const struct tk_node *n, const struct 
     }
 }
 
+static bool is_comparison(enum tk_tok k)
+{
+    return k == TK_EQ || k == TK_NE || k == TK_LT || k == TK_LE || k == TK_GT || k == TK_GE;
+}
+
+/* An operator as written, with no quotes. */
+static const char *op_text(enum tk_tok k)
+{
+    switch (k) {
+    case TK_EQ:    return "==";
+    case TK_NE:    return "!=";
+    case TK_LT:    return "<";
+    case TK_LE:    return "<=";
+    case TK_GT:    return ">";
+    case TK_GE:    return ">=";
+    case TK_AMP:   return "&";
+    case TK_BAR:   return "|";
+    default:       return "^";
+    }
+}
+
+/* & | and ^ are weaker than == and <, as in JavaScript, so flags & 4 == 0
+ * reads as flags & (4 == 0). That's never right (bit operators take
+ * ints, and a comparison gives a bool), so say how to write it. */
+static void weaker_than_compare(struct parser *p, const struct tk_node *n, const struct tk_node *left,
+                                const struct tk_node *right)
+{
+    const char *op = op_text(n->op);
+    if (right && right->kind == N_BINARY && is_comparison(right->op)) {
+        const char *cmp = op_text(right->op);
+        fail_at(p, n->line, n->col, "%s is worked out before %s, so a %s b %s c means a %s (b %s c): "
+                "write (a %s b) %s c", cmp, op, op, cmp, op, cmp, op, cmp);
+    } else if (left && left->kind == N_BINARY && is_comparison(left->op)) {
+        const char *cmp = op_text(left->op);
+        fail_at(p, n->line, n->col, "%s is worked out before %s, so a %s b %s c means (a %s b) %s c: "
+                "write a %s (b %s c)", cmp, op, cmp, op, cmp, op, cmp, op);
+    }
+}
+
 /* Operators by strength (Pratt). `bare`, if given, is set when the value
  * was put together here, so isn't in brackets. */
 static struct tk_node *parse_binary(struct parser *p, int least, bool *bare)
@@ -663,6 +707,8 @@ static struct tk_node *parse_binary(struct parser *p, int least, bool *bare)
         n->b = parse_binary(p, strength + 1, &right_bare);
         if (n->op == TK_NONE_OR)
             unclear_mix(p, n, left_bare ? left : NULL, right_bare ? n->b : NULL);
+        if (n->op == TK_AMP || n->op == TK_BAR || n->op == TK_CARET)
+            weaker_than_compare(p, n, left_bare ? left : NULL, right_bare ? n->b : NULL);
         left = n;
         left_bare = true;
     }
@@ -699,7 +745,28 @@ static struct tk_node *parse_value(struct parser *p)
 
 /* Types */
 
-/* A type with any [] after it: int, Player[], string[][]. */
+/* The > that ends Map<string, int>. In Map<string, Map<string, int>> the
+ * reader has made >> of the two: one > is taken, and the rest left as a
+ * token of its own (>> leaves >, >= leaves =, and so on). */
+static void close_angle(struct parser *p)
+{
+    static const struct { enum tk_tok was, left; } splits[] = {
+        { TK_SHR, TK_GT }, { TK_USHR, TK_SHR }, { TK_GE, TK_ASSIGN },
+        { TK_SHR_EQ, TK_GE }, { TK_USHR_EQ, TK_SHR_EQ },
+    };
+    for (usize i = 0; i < sizeof(splits) / sizeof(splits[0]); i++) {
+        if (at(p, splits[i].was)) {
+            p->t.kind = splits[i].left;
+            p->t.at++;
+            p->t.len--;
+            p->t.col++;
+            return;
+        }
+    }
+    expect(p, TK_GT, " (a type's inputs go in < >, as in Map<string, int>)");
+}
+
+/* A type with any [] after it: int, Player[], string[][], Map<string, int>. */
 static struct tk_node *parse_type_part(struct parser *p)
 {
     struct tk_node *n;
@@ -708,6 +775,16 @@ static struct tk_node *parse_type_part(struct parser *p)
         n->text = p->t.at;
         n->len = p->t.len;
         advance(p);
+        if (at(p, TK_LT) && !p->quiet) {        /* its inputs: Map<string, int> */
+            struct list inputs = { 0 };
+            advance(p);
+            do
+                push(p, &inputs, parse_type(p));
+            while (!p->quiet && accept(p, TK_COMMA));
+            if (!p->quiet)
+                close_angle(p);
+            n->items = finish(p, &inputs, &n->count);
+        }
     } else if (at(p, TK_STRING)) {
         n = text_piece(p, 1, 1);
     } else if (at(p, TK_LPAREN) && arrow_ahead(p, false)) {
@@ -823,8 +900,7 @@ static struct tk_node *parse_declaration(struct parser *p)
 
 static bool is_assign(enum tk_tok k)
 {
-    return k == TK_ASSIGN || k == TK_PLUS_EQ || k == TK_MINUS_EQ || k == TK_STAR_EQ ||
-           k == TK_SLASH_EQ || k == TK_PERCENT_EQ;
+    return k == TK_ASSIGN || tk_plain_op(k) != k;
 }
 
 /* i++ and i-- (Paul's choice A, 9 Dec 2026): a statement of their own,

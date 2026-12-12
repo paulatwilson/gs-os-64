@@ -6,11 +6,16 @@ scale = 113 0.52 192 0.94
 start = 194 170
 walk = 0,131 128,129 160,114 228,114 256,131 384,134 384,192 0,192
 block = 191,149 198,149 198,153 191,153
+block = 70,126 100,126 100,132.5 70,132.5
 exit = -10 120 18 72 1 368 -1
 exit = 376 120 14 72 3 12 -1
 exit = 150 184 100 14 4 66 127
-# fronts (written by tools/foxcroft/rooms.py)
-front = room2-signpost 162 104 64 50 152
+# Mrs Pettigrew, behind her hatch: the door piece (postdoor, baseline 130) is drawn over her.
+# The block keeps Evelyn in front of the door.
+person = pettigrew 85 129.5 front hatch
+# pieces (written by tools/foxcroft/install.py)
+front = room2-postdoor 72 84 27 49 130
+front = room2-signpost 162 100 66 56 152
 look = Little Foxcroft's High Street: a post office that sells both stamps and pickled onions, and the Half-Crowned Hare, a pub leaning at an angle that suggests it's been in it since 1647. A signpost stands in the middle of the cobbles. A footpath runs south, down to the millpond.
 thing = signpost,sign post,signs,arms | 195 154 | All three arms of the signpost say NOWHERE, in a neat serif hand. Yesterday they said Upper Wenning, Foxcroft Mill and The Downs. The paint isn't even wet.
 thing = post office,office,shop,bow window,window,stamps | 40 132 | The post office's bow window: stamps, string, postcards of the church, and jars of pickled onions arranged with real pride. Mrs Pettigrew serves through the hatch in the door.

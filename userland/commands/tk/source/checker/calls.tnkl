@@ -1,0 +1,299 @@
+// Checking calls (tinker/check.c, written again in Tinker): f(...), a
+// type's name converting (int("42")), try, and the functions handed to
+// filter, map, reduce and the rest.
+
+import {
+    Checker, Field, TKind, tBad, tInt, tFloat, tBool, tString, tError, tBytes, fail, hasText, nameOf,
+    newType, real, kindOf, typeWords
+} from "checker/types";
+import { fitsIn, isText, hasNone, widen, results } from "checker/fitting";
+import { lookup } from "checker/names";
+import { single, expect, memberOf, value } from "checker/values";
+import { On, methodCall, listCall } from "checker/methods";
+
+// ---- Functions handed in ----
+
+// A function handed in, as to filter or toSorted: `fields` are the inputs
+// it's handed (an arrow's untyped inputs take these types, and it may
+// take fewer, as TypeScript allows), `out` what it must give back, or 0
+// to work it out. Its type, or tBad after saying what's wrong (`words`:
+// what it should be).
+export function functionInput(c: Checker, arg: int, fields: Field[], out: int, who: string, words: string): Checker, int {
+    let want = 0;
+    c, want = newType(c, "function");
+    let count = fields.length;
+    if (c.nodes[arg].kind == "arrow" && c.nodes[arg].items.length < count) {
+        count = c.nodes[arg].items.length;
+    }
+    c.types[want].fields = fields.slice(0, count);
+    if (out != 0) {
+        c.types[want].items = [out];
+    } else {
+        c.types[want].open = true;
+    }
+    let v = 0;
+    c, v = single(c, arg, want);
+    let r = real(c, v);
+    if (c.types[r].kind == "bad") {
+        return c, tBad;
+    }
+    let f = c.types[r];
+    let ok = f.kind == "function" && f.fields.length <= fields.length && f.items.length == 1 &&
+             (out == 0 || fitsIn(c, f.items[0], out, [], true));
+    for (let i = 0; ok && i < f.fields.length; i++) {
+        ok = fitsIn(c, fields[i].type, f.fields[i].type, [], true);
+    }
+    if (!ok) {
+        c = fail(c, arg, `${who} takes ${words}, and this is ${typeWords(c, v)}`);
+        return c, tBad;
+    }
+    return c, r;
+}
+
+// What filter, map, find and the rest hand their function, as JavaScript
+// does: each item, its index and the list itself (Paul's choice B, 9 Dec
+// 2026). The function may take fewer.
+export function itemFields(c: Checker, l: int): Field[] {
+    let of = c.types[real(c, l)].of;
+    if (of == 0) {
+        of = tBad;
+    }
+    return [{ name: "item", type: of }, { name: "index", type: tInt }, { name: "list", type: l }];
+}
+
+// Words for such a function, for messages: `before` names any input that
+// comes first (reduce's sum).
+export function testWords(c: Checker, l: int, before: string, gives: string): string {
+    let of = c.types[real(c, l)].of;
+    if (of == 0) {
+        of = tBad;
+    }
+    return `a function of ${before}an item (${typeWords(c, of)}), its index (int) and the list (${typeWords(c, l)}) giving back ${gives}`;
+}
+
+// list.filter(f) and list.map(f), as JavaScript's: filter's f gives back
+// a bool; map gives back a list of what f gives back.
+export function listWalk(c: Checker, n: int, l: int, isMap: bool): Checker, int {
+    let name = isMap ? "map" : "filter";
+    let fallback = isMap ? tBad : l;
+    let items = c.nodes[n].items;
+    if (items.length != 1) {
+        c = fail(c, n, `${name} takes one function, as in names.${name}((name) => { ... })`);
+        for (const item of items) {
+            let skip = 0;
+            c, skip = value(c, item, 0);
+        }
+        return c, fallback;
+    }
+    let r = 0;
+    let out = isMap ? 0 : tBool;
+    let words = testWords(c, l, "", isMap ? "a value" : "a bool");
+    c, r = functionInput(c, items[0], itemFields(c, l), out, name, words);
+    if (c.types[r].kind == "bad") {
+        return c, fallback;
+    }
+    if (!isMap) {
+        return c, l;
+    }
+    let t = 0;
+    c, t = newType(c, "list");
+    c.types[t].of = c.types[r].items[0];
+    return c, t;
+}
+
+// list.reduce(f, start): f(sum, item, index, list) gives each next sum, the
+// first from start, whose type (made wider, as a let's is) is the sum's.
+// start can't be left out (Paul's choice, 9 Dec 2026: one way).
+export function listReduce(c: Checker, n: int, l: int): Checker, int {
+    let items = c.nodes[n].items;
+    if (items.length != 2) {
+        c = fail(c, n, "reduce takes a function and a starting value, as in " +
+                       "numbers.reduce((sum, n) => { return sum + n; }, 0)");
+        for (const item of items) {
+            let skip = 0;
+            c, skip = value(c, item, 0);
+        }
+        return c, tBad;
+    }
+    let sum = 0;
+    c, sum = single(c, items[1], 0);
+    c, sum = widen(c, sum, 0);
+    if (kindOf(c, sum) == "none") {
+        c = fail(c, items[1], "give the starting value a type, as in let start: Player | none = none;");
+        sum = tBad;
+    }
+    let fields: Field[] = [{ name: "sum", type: sum }, ...itemFields(c, l)];
+    let s = typeWords(c, sum);
+    let words = testWords(c, l, `the sum so far (${s}), `, s);
+    let skip = 0;
+    c, skip = functionInput(c, items[0], fields, sum, "reduce", words);
+    return c, sum;
+}
+
+// ---- Calls ----
+
+// f(...), where f's type t is worked out: a named function, or any value
+// holding one (a variable, a field, an item).
+function callValue(c: Checker, n: int, t: int): Checker, int {
+    let f = c.types[real(c, t)];
+    let a = c.nodes[n].a;
+    let name = hasText(c, a) ? nameOf(c, a) : "this";
+    let items = c.nodes[n].items;
+    if (f.kind != "function") {
+        if (f.kind != "bad") {
+            c = fail(c, n, `${name} is ${typeWords(c, t)}, not a function, so it can't be called`);
+        }
+        for (const item of items) {
+            let skip = 0;
+            c, skip = value(c, item, 0);
+        }
+        return c, tBad;
+    }
+    let count = f.fields.length;
+    if (items.length != count) {
+        c = fail(c, n, `${name} takes ${count} value${count == 1 ? "" : "s"}, not ${items.length}`);
+    }
+    for (let i = 0; i < items.length; i++) {
+        let want = i < count ? f.fields[i].type : 0;
+        let v = 0;
+        c, v = single(c, items[i], want);
+        if (want != 0) {
+            c = expect(c, items[i], v, want, `${name}'s input ${f.fields[i].name}`);
+        }
+    }
+    return results(c, f.items);
+}
+
+// The kinds a type's name converts from: int(2.5), float(2),
+// string(42), error("Not found"), bytes("text") (its UTF-8).
+function convertsFrom(to: string, from: TKind): bool {
+    switch (to) {
+        case "int", "float": {
+            return from == "int" || from == "float";
+        }
+        case "string": {
+            return from == "int" || from == "float" || from == "bool" || from == "string" || from == "text" ||
+                   from == "error" || from == "bytes";
+        }
+    }
+    return from == "string" || from == "text";      // error, bytes
+}
+
+export function call(c: Checker, n: int): Checker, int {
+    let f = c.nodes[n].a;
+    let items = c.nodes[n].items;
+    let t = 0;
+    if (f != 0 && c.nodes[f].kind == "member") {
+        let l = 0;
+        c, l = single(c, c.nodes[f].a, 0);
+        let k = kindOf(c, l);
+        if (k == "list") {
+            c.nodes[f].type = l;                // what the function belongs to
+            return listCall(c, n, l);
+        }
+        if (k == "bytes" || k == "map") {
+            c.nodes[f].type = l;
+            let on: On = "map";
+            if (k == "bytes") {
+                on = "bytes";
+            }
+            return methodCall(c, n, l, on);
+        }
+        if (k != "bad" && isText(c, l) && !hasNone(c, l)) {
+            c.nodes[f].type = l;
+            return methodCall(c, n, l, "string");
+        }
+        c, t = memberOf(c, f, l);             // a field holding a function
+        c.nodes[f].type = t;
+        return callValue(c, n, t);
+    }
+    if (f == 0 || c.nodes[f].kind != "name") {
+        c, t = single(c, f, 0);
+        return callValue(c, n, t);
+    }
+    let word = c.nodes[f].text;
+    let to = 0;
+    switch (word) {
+        case "int": { to = tInt; }
+        case "float": { to = tFloat; }
+        case "string": { to = tString; }
+        case "error": { to = tError; }
+        case "bytes": { to = tBytes; }
+    }
+    if (to != 0) {
+        if (items.length != 1) {
+            c = fail(c, n, `${word}(...) takes one value`);
+            return c, to;
+        }
+        let v = 0;
+        c, v = single(c, items[0], 0);
+        let vk = kindOf(c, v);
+        if ((to == tInt || to == tFloat) && isText(c, v)) {
+            // int("42") reads text, which may not be a number: an error
+            // comes with it, as from any call that can go wrong.
+            return results(c, [to, tError]);
+        }
+        if (vk != "bad" && !convertsFrom(word, vk)) {
+            let hint = "";
+            if (to == tBytes) {
+                hint = ": bytes(...) gives text's UTF-8; for numbers, write them as a list, as in let b: bytes = [72, 105];";
+            }
+            c = fail(c, items[0], `${word}(...) can't turn ${typeWords(c, v)} into ${word}${hint}`);
+        }
+        return c, to;
+    }
+    let s = lookup(c, word);
+    if (s < 0) {
+        c = fail(c, f, `unknown function: ${nameOf(c, f)}`);
+        return callValue(c, n, tBad);
+    }
+    if (c.syms[s].kind != "func") {
+        c, t = single(c, f, 0);              // a variable holding a function
+        return callValue(c, n, t);
+    }
+    let decl = c.syms[s].node;
+    c.nodes[f].decl = decl;
+    c.nodes[f].type = c.nodes[decl].type;
+    return callValue(c, n, c.nodes[decl].type);
+}
+
+// try f(...): f's last result is an error; on an error it goes back to
+// the caller, or in loose code the program stops with it.
+export function tryValue(c: Checker, n: int): Checker, int {
+    let a = c.nodes[n].a;
+    let t = 0;
+    let skip = 0;
+    if (a != 0 && c.nodes[a].kind == "call") {
+        c, t = value(c, a, 0);
+    }
+    if (t == 0) {
+        c = fail(c, n, "try goes in front of a call, as in try readFile(\"Notes\")");
+        if (a != 0) {
+            c, skip = value(c, a, 0);
+        }
+        return c, tBad;
+    }
+    let k = c.types[t].kind;
+    if (k == "bad") {
+        return c, tBad;
+    }
+    let items = [t];
+    if (k == "results") {
+        items = c.types[t].items;
+    } else if (k == "nothing") {
+        items = [];
+    }
+    let count = items.length;
+    if (count == 0 || kindOf(c, items[count - 1]) != "error") {
+        c = fail(c, n, `${nameOf(c, c.nodes[a].a)} doesn't give back an error, so it doesn't need try`);
+        return c, t;
+    }
+    if (c.func >= 0) {
+        let outputs = c.syms[c.func].outputs;
+        if (outputs.length == 0 || kindOf(c, outputs[outputs.length - 1]) != "error") {
+            c = fail(c, n, `try hands the error back, but ${nameOf(c, c.syms[c.func].node)} doesn't give back an error: ` +
+                           "add one to its results, or take both, as in let text, err = ...");
+        }
+    }
+    return results(c, items.slice(0, count - 1));
+}
